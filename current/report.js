@@ -440,7 +440,8 @@
     sheetEl.innerHTML = `
       <table class="pivot-table">
         <thead>
-          <tr>
+          <tr class="print-spacer-row"><td colspan="4"></td></tr>
+          <tr class="header-row">
             <th class="col-label">Названия строк</th>
             <th class="col-ed">Тип ЭД</th>
             <th class="col-cnt">Количество<br>по полю<br>Номер ЭД</th>
@@ -451,12 +452,13 @@
           ${tbodyHtml}
         </tbody>
         <tfoot>
-          <tr>
+          <tr class="total-row">
             <td class="col-label">Общий итог</td>
             <td class="col-ed"></td>
             <td class="col-cnt">${pivot.grandCount}</td>
             <td class="col-vol">${formatVolumeRu(pivot.grandVolMilli)}</td>
           </tr>
+          <tr class="print-spacer-row"><td colspan="4"></td></tr>
         </tfoot>
       </table>
     `;

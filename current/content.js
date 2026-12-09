@@ -9,7 +9,7 @@
   const CURRENT_VERSION =
     typeof chrome !== "undefined" && chrome.runtime && chrome.runtime.getManifest
       ? chrome.runtime.getManifest().version
-      : "1.0.0";
+      : "1.0.1";
 
   let isRunning = false;
   let stopRequested = false;

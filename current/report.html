@@ -143,7 +143,7 @@
       print-color-adjust: exact;
     }
 
-    table.pivot-table thead tr {
+    table.pivot-table thead tr.header-row {
       background-color: #ddebf7 !important;
       border-bottom: 1px solid #9bc2e6;
     }
@@ -248,23 +248,36 @@
     }
 
     /* Строка «Общий итог» */
-    table.pivot-table tfoot tr {
+    table.pivot-table tfoot tr.total-row {
       background-color: #ddebf7 !important;
       border-top: 1px solid #9bc2e6;
     }
-    table.pivot-table tfoot td {
+    table.pivot-table tfoot tr.total-row td {
       font-weight: 700;
       padding: 4px 6px;
       border: none;
     }
-    table.pivot-table tfoot td.col-label {
+    table.pivot-table tfoot tr.total-row td.col-label {
       padding-left: 6px;
     }
 
-    /* ==================== Печать на A4 ==================== */
+    /* Прозрачные отступы для печати (вместо @page margin, чтобы убрать колонтитулы браузера) */
+    table.pivot-table tr.print-spacer-row {
+      display: none;
+      background: transparent !important;
+      border: none !important;
+    }
+    table.pivot-table tr.print-spacer-row td {
+      height: 12mm;
+      padding: 0 !important;
+      border: none !important;
+      background: transparent !important;
+    }
+
+    /* ==================== Печать на A4 (без колонтитулов браузера) ==================== */
     @page {
       size: A4 portrait;
-      margin: 12mm;
+      margin: 0;
     }
     @media print {
       html, body {
@@ -282,7 +295,7 @@
       .sheet {
         width: auto !important;
         min-height: 0 !important;
-        padding: 0 !important;
+        padding: 0 12mm !important;
         margin: 0 !important;
         box-shadow: none !important;
         border-radius: 0 !important;
@@ -295,6 +308,9 @@
       }
       table.pivot-table tfoot {
         display: table-row-group;
+      }
+      table.pivot-table tr.print-spacer-row {
+        display: table-row !important;
       }
     }
   </style>
