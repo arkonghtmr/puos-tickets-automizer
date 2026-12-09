@@ -448,11 +448,39 @@ html.puos-sidebar-open body {
 .puos-p-info-card {
   background: #f7f9fc;
   border: 1px solid #dce4ee;
-  border-radius: 4px;
-  padding: 10px 11px;
+  border-radius: 5px;
+  padding: 12px;
   font-size: 12.5px;
   color: #333;
   line-height: 1.45;
+}
+.puos-changelog-box {
+  display: none;
+  background: #ffffff;
+  border: 1px solid #b5d6f7;
+  border-radius: 5px;
+  padding: 10px 12px;
+  flex-direction: column;
+  gap: 6px;
+}
+.puos-changelog-box.visible {
+  display: flex;
+}
+.puos-changelog-title {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #003a8c;
+  line-height: 1.35;
+}
+.puos-changelog-list {
+  margin: 0;
+  padding-left: 17px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 12.5px;
+  color: #263240;
+  line-height: 1.42;
 }
 
 /* Прогресс и сворачиваемый журнал */
@@ -597,4 +625,143 @@ html.puos-sidebar-open body {
 }
 .puos-p-section-hidden {
   display: none !important;
+}
+
+/* Кнопка переключения режима оформления в шапке */
+.puos-p-icon-btn {
+  background: rgba(255, 255, 255, 0.13);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  color: #e6f4ff;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border-radius: 3px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  transition: background 0.12s;
+}
+.puos-p-icon-btn:hover,
+.puos-p-icon-btn.active {
+  background: rgba(255, 255, 255, 0.26);
+  border-color: rgba(255, 255, 255, 0.42);
+  color: #ffffff;
+}
+
+/* ==================== Пошаговый мастер (Аккордеон в стиле ЕТС) ==================== */
+.puos-wizard-pinned {
+  display: none;
+  background: #f3f7fc;
+  border-bottom: 1px solid #d5e2f2;
+  padding: 10px 14px;
+  flex-direction: column;
+  gap: 8px;
+  flex-shrink: 0;
+}
+#puos-auto-panel.puos-layout-wizard .puos-wizard-pinned.visible {
+  display: flex;
+}
+#puos-auto-panel.puos-layout-wizard .puos-wizard-pinned .puos-p-card {
+  background: transparent;
+  border: none;
+  padding: 0;
+  gap: 8px;
+}
+
+.puos-sec-wizard {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.puos-acc-item {
+  border: 1px solid #dce5f0;
+  border-radius: 5px;
+  background: #ffffff;
+  overflow: hidden;
+  transition: border-color 0.14s ease, box-shadow 0.14s ease;
+}
+.puos-acc-item.open {
+  border-color: #1890ff;
+  box-shadow: 0 2px 8px rgba(24, 144, 255, 0.08);
+}
+.puos-acc-head {
+  padding: 8px 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  cursor: pointer;
+  user-select: none;
+}
+.puos-acc-head:hover {
+  background: rgba(24, 144, 255, 0.05);
+}
+.puos-acc-head-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.puos-step-num {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #e8eef6;
+  color: #334155;
+  font-size: 11.5px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.puos-step-num.active {
+  background: #1890ff;
+  color: #ffffff;
+}
+.puos-acc-title {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #1f2937;
+}
+.puos-acc-chev {
+  font-size: 11px;
+  color: #7c8aa0;
+  transition: transform 0.14s ease;
+  flex-shrink: 0;
+}
+.puos-acc-item:not(.open) .puos-acc-chev {
+  transform: rotate(-90deg);
+}
+.puos-acc-body {
+  display: none;
+  flex-direction: column;
+  gap: 8px;
+  padding: 9px 10px 10px;
+  border-top: 1px solid #edf2f8;
+  background: #fafcff;
+}
+.puos-acc-item.open .puos-acc-body {
+  display: flex;
+}
+.puos-wiz-muted {
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: #546273;
+}
+#puos-auto-panel.puos-layout-wizard .puos-p-footer .puos-p-counters {
+  flex: 1;
+  min-width: 0;
+}
+#puos-auto-panel.puos-layout-wizard .puos-p-footer .puos-pill {
+  min-width: 36px;
+  height: 32px;
+  padding: 0 7px;
+  border-radius: 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
 }

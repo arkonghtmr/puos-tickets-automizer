@@ -3,21 +3,25 @@
   window.__PUOS_AUTO_EXTENSION_LOADED__ = true;
 
   const STORAGE_KEY_OPTS = "puos_tickets_opts_v1";
+  const STORAGE_KEY_LAYOUT = "puos_tickets_layout_v1";
   const TEST_MODE_MAX_DOCS = 3;
   const PDF_CAPTURE_TIMEOUT_MS = 22000;
   const CURRENT_VERSION =
     typeof chrome !== "undefined" && chrome.runtime && chrome.runtime.getManifest
       ? chrome.runtime.getManifest().version
-      : "0.2.0";
+      : "0.2.1";
 
   let isRunning = false;
   let stopRequested = false;
   let activeView = "main"; // "main" | "settings"
+  let layoutMode = "wizard"; // "wizard" | "classic"
+  let wizardOpenStep = 1; // 1 | 2
   let datePreset = "today"; // "today" | "yesterday" | "custom"
   let shiftMode = "day"; // "day" | "night" | ""
   let updateCheckedOnce = false;
   let updateAvailable = false;
   let updateBannerDismissed = false;
+  let latestRemoteVersion = "";
   let logLines = [];
   let lastMergedResult = null;
   let ghConfigCache = {
@@ -2112,23 +2116,128 @@
     }
   }
 
-  function switchView(view) {
-    activeView = view;
+  const ICON_LAYOUT_WIZARD_SVG =
+    '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><line x1="8" y1="6" x2="21" y2="6"></line><line x1="8" y1="12" x2="21" y2="12"></line><line x1="8" y1="18" x2="21" y2="18"></line><circle cx="4" cy="6" r="1"></circle><circle cx="4" cy="12" r="1"></circle><circle cx="4" cy="18" r="1"></circle></svg>';
+  const ICON_LAYOUT_CLASSIC_SVG =
+    '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="7" rx="1"></rect><rect x="3" y="14" width="18" height="7" rx="1"></rect></svg>';
+
+  function getSavedLayout() {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEY_LAYOUT);
+      if (saved === "classic" || saved === "wizard") return saved;
+    } catch (_) {}
+    return "wizard";
+  }
+
+  function openWizardStep(step) {
+    wizardOpenStep = Number(step) === 2 ? 2 : 1;
+    document.querySelectorAll("#puos-sec-wizard .puos-acc-item").forEach((item) => {
+      const s = Number(item.getAttribute("data-acc"));
+      item.classList.toggle("open", s === wizardOpenStep);
+      const badge = item.querySelector(".puos-step-num");
+      if (badge) {
+        badge.classList.toggle("active", s === wizardOpenStep);
+      }
+    });
+  }
+
+  function syncLayoutAndFooterVisibility() {
+    const isMain = activeView === "main";
+    const isWiz = layoutMode === "wizard";
+
     const secMain = document.getElementById("puos-sec-main");
     const secSettings = document.getElementById("puos-sec-settings");
+    const secWizard = document.getElementById("puos-sec-wizard");
+    const wizardPinned = document.getElementById("puos-wizard-pinned");
+    const guideEl = document.getElementById("puos-guide-classic");
     const verBtn = document.getElementById("puos-ver-btn");
+
     const footerRowStart = document.getElementById("puos-footer-row-start");
     const footerRowReport = document.getElementById("puos-footer-row-report");
     const filterOnlyBtn = document.getElementById("puos-filter-only-btn");
     const backMainBtn = document.getElementById("puos-btn-back-main");
+    const wizStopBtn = document.getElementById("puos-wiz-stop-btn");
+    const countersRow = document.getElementById("puos-counters-row");
 
-    if (secMain) secMain.classList.toggle("puos-p-section-hidden", view !== "main");
-    if (secSettings) secSettings.classList.toggle("puos-p-section-hidden", view !== "settings");
-    if (verBtn) verBtn.classList.toggle("active", view === "settings");
-    if (footerRowStart) footerRowStart.classList.toggle("hidden", view !== "main");
-    if (footerRowReport) footerRowReport.classList.toggle("hidden", view !== "main");
-    if (filterOnlyBtn) filterOnlyBtn.style.display = view === "main" ? "" : "none";
-    if (backMainBtn) backMainBtn.style.display = view === "settings" ? "" : "none";
+    if (secMain) secMain.classList.toggle("puos-p-section-hidden", !isMain);
+    if (secSettings) secSettings.classList.toggle("puos-p-section-hidden", isMain);
+    if (verBtn) verBtn.classList.toggle("active", !isMain);
+
+    if (wizardPinned) wizardPinned.classList.toggle("visible", isMain && isWiz);
+    if (secWizard) secWizard.classList.toggle("puos-p-section-hidden", !isWiz);
+    if (guideEl) guideEl.classList.toggle("puos-p-section-hidden", isWiz);
+
+    // Футер: классический вид vs пошаговый мастер vs настройки
+    if (footerRowStart) footerRowStart.classList.toggle("hidden", !isMain || isWiz);
+    if (footerRowReport) footerRowReport.classList.toggle("hidden", !isMain || isWiz);
+    if (filterOnlyBtn) filterOnlyBtn.style.display = isMain && !isWiz ? "" : "none";
+    if (backMainBtn) backMainBtn.style.display = !isMain ? "" : "none";
+    if (wizStopBtn) wizStopBtn.style.display = isMain && isWiz && isRunning ? "" : "none";
+    if (countersRow && isWiz) {
+      countersRow.style.display = isMain && !isRunning ? "" : "none";
+    } else if (countersRow) {
+      countersRow.style.display = "";
+    }
+  }
+
+  function applyLayout(nextMode) {
+    layoutMode = nextMode === "classic" ? "classic" : "wizard";
+    try {
+      localStorage.setItem(STORAGE_KEY_LAYOUT, layoutMode);
+    } catch (_) {}
+
+    const panel = document.getElementById("puos-auto-panel");
+    const layoutBtn = document.getElementById("puos-layout-btn");
+    const secMain = document.getElementById("puos-sec-main");
+    const wizardPinned = document.getElementById("puos-wizard-pinned");
+    const periodCard = document.getElementById("puos-period-card");
+    const checksBlock = document.getElementById("puos-checks-block");
+    const readyCard = document.getElementById("puos-ready-card");
+    const wizStep1Options = document.getElementById("puos-wiz-step1-options");
+    const progressWrap = document.getElementById("puos-progress-wrap");
+    const countersRow = document.getElementById("puos-counters-row");
+    const logEl = document.getElementById("puos-log");
+    const footerRowBottom = document.getElementById("puos-footer-row-bottom");
+    const footerCloseBtn = document.getElementById("puos-footer-close-btn");
+
+    if (panel) panel.classList.toggle("puos-layout-wizard", layoutMode === "wizard");
+    if (layoutBtn) {
+      layoutBtn.innerHTML =
+        layoutMode === "wizard" ? ICON_LAYOUT_CLASSIC_SVG : ICON_LAYOUT_WIZARD_SVG;
+      layoutBtn.title =
+        layoutMode === "wizard"
+          ? "Переключить на классический вид"
+          : "Переключить на пошаговый вид";
+      layoutBtn.classList.toggle("active", layoutMode === "wizard");
+    }
+
+    if (layoutMode === "wizard") {
+      if (wizardPinned && periodCard) wizardPinned.appendChild(periodCard);
+      if (wizStep1Options && checksBlock) wizStep1Options.appendChild(checksBlock);
+      if (wizStep1Options && readyCard) wizStep1Options.appendChild(readyCard);
+      if (footerRowBottom && countersRow && footerCloseBtn) {
+        footerRowBottom.insertBefore(countersRow, footerCloseBtn);
+      }
+      openWizardStep(wizardOpenStep);
+    } else {
+      if (secMain && periodCard) secMain.insertBefore(periodCard, secMain.firstChild);
+      if (secMain && checksBlock && periodCard) {
+        periodCard.insertAdjacentElement("afterend", checksBlock);
+      }
+      if (secMain && readyCard && checksBlock) {
+        checksBlock.insertAdjacentElement("afterend", readyCard);
+      }
+      if (progressWrap && countersRow && logEl) {
+        progressWrap.insertBefore(countersRow, logEl);
+      }
+    }
+
+    syncLayoutAndFooterVisibility();
+  }
+
+  function switchView(view) {
+    activeView = view;
+    syncLayoutAndFooterVisibility();
   }
 
   function syncPeriodInputsLock() {
@@ -2147,8 +2256,12 @@
     const startBtn = document.getElementById("puos-start-btn");
     const reportBtn = document.getElementById("puos-report-btn");
     const filterOnlyBtn = document.getElementById("puos-filter-only-btn");
+    const wizCollectBtn = document.getElementById("puos-wiz-btn-collect");
+    const wizFilterBtn = document.getElementById("puos-wiz-btn-filter");
+    const wizReportBtn = document.getElementById("puos-wiz-btn-report");
+
     const inputs = document.querySelectorAll(
-      "#puos-sec-main input, #puos-sec-main button.puos-quick-btn, #puos-sec-main button.puos-p-seg-btn"
+      "#puos-auto-panel input, #puos-auto-panel button.puos-quick-btn, #puos-auto-panel button.puos-p-seg-btn"
     );
 
     inputs.forEach((el) => {
@@ -2159,6 +2272,9 @@
     }
     if (reportBtn) reportBtn.disabled = running;
     if (filterOnlyBtn) filterOnlyBtn.disabled = running;
+    if (wizCollectBtn) wizCollectBtn.disabled = running;
+    if (wizFilterBtn) wizFilterBtn.disabled = running;
+    if (wizReportBtn) wizReportBtn.disabled = running;
 
     if (startBtn) {
       if (running) {
@@ -2169,6 +2285,7 @@
         startBtn.className = "puos-p-btn puos-p-btn-blue";
       }
     }
+    syncLayoutAndFooterVisibility();
   }
 
   function updateProgressUI(done, total, okCount, skipCount, errCount) {
@@ -2250,28 +2367,93 @@
     }, 750);
   }
 
-  function setUpdateIndicators(hasUpdate, remoteVersion) {
+  function dismissUpdateBannerForSession() {
+    updateBannerDismissed = true;
+    const banner = document.getElementById("puos-update-banner");
+    if (banner) banner.classList.remove("visible");
+    if (
+      latestRemoteVersion &&
+      typeof chrome !== "undefined" &&
+      chrome.runtime &&
+      chrome.runtime.sendMessage
+    ) {
+      try {
+        chrome.runtime.sendMessage(
+          { type: "PUOS_DISMISS_UPDATE_BANNER", version: latestRemoteVersion },
+          () => {
+            void chrome.runtime.lastError;
+          }
+        );
+      } catch (_) {}
+    }
+  }
+
+  function renderChangelogBox(hasUpdate, changelog) {
+    const box = document.getElementById("puos-changelog-box");
+    const titleEl = document.getElementById("puos-changelog-title");
+    const listEl = document.getElementById("puos-changelog-list");
+    if (!box || !titleEl || !listEl) return;
+
+    const items = changelog && Array.isArray(changelog.items) ? changelog.items : [];
+    const title = changelog && changelog.title ? String(changelog.title).trim() : "";
+
+    if (!hasUpdate || (!title && items.length === 0)) {
+      box.classList.remove("visible");
+      listEl.innerHTML = "";
+      return;
+    }
+
+    titleEl.textContent = title ? `Что нового — ${title}:` : "Что нового:";
+    listEl.innerHTML = "";
+    items.forEach((txt) => {
+      const li = document.createElement("li");
+      li.textContent = txt;
+      listEl.appendChild(li);
+    });
+    box.classList.add("visible");
+  }
+
+  function setUpdateIndicators(hasUpdate, remoteVersion, changelog = null, dismissedInSession = false) {
     updateAvailable = Boolean(hasUpdate);
+    latestRemoteVersion = hasUpdate ? String(remoteVersion || "") : "";
+    if (dismissedInSession) {
+      updateBannerDismissed = true;
+    }
+
     const banner = document.getElementById("puos-update-banner");
     const txt = document.getElementById("puos-update-text");
     const fabDot = document.getElementById("puos-fab-dot");
     const verDot = document.getElementById("puos-ver-dot");
     const settingsBtn = document.getElementById("puos-btn-check-update");
+    const remoteVerEl = document.getElementById("puos-upd-remote-ver");
 
     if (banner && txt) {
       if (hasUpdate) {
         txt.textContent = `Доступно обновление v${remoteVersion}`;
         if (!updateBannerDismissed) {
           banner.classList.add("visible");
+        } else {
+          banner.classList.remove("visible");
         }
       } else {
         banner.classList.remove("visible");
       }
     }
+    if (remoteVerEl) {
+      if (hasUpdate && remoteVersion) {
+        remoteVerEl.textContent = `v${remoteVersion}`;
+        remoteVerEl.style.display = "";
+      } else {
+        remoteVerEl.textContent = "";
+        remoteVerEl.style.display = "none";
+      }
+    }
+    renderChangelogBox(hasUpdate, changelog);
+
     if (settingsBtn) {
       if (hasUpdate) {
         settingsBtn.textContent = "Обновить";
-        settingsBtn.className = "puos-p-btn puos-p-btn-green";
+        settingsBtn.className = "puos-p-btn puos-p-btn-blue";
       } else {
         settingsBtn.textContent = "Проверить обновления";
         settingsBtn.className = "puos-p-btn puos-p-btn-navy";
@@ -2282,20 +2464,14 @@
   }
 
   function runOneClickUpdate() {
-    const btn = document.getElementById("puos-update-reload-btn");
     const settingsBtn = document.getElementById("puos-btn-check-update");
     const updStatus = document.getElementById("puos-upd-status");
-    const bannerTxt = document.getElementById("puos-update-text");
 
     if (typeof chrome === "undefined" || !chrome.runtime || !chrome.runtime.sendMessage) {
       return;
     }
 
     const setBusy = (busy) => {
-      if (btn) {
-        btn.disabled = busy;
-        btn.textContent = busy ? "Обновление..." : "Обновить";
-      }
       if (settingsBtn && updateAvailable) {
         settingsBtn.disabled = busy;
         settingsBtn.textContent = busy ? "Обновление..." : "Обновить";
@@ -2333,7 +2509,6 @@
         }
 
         const verStr = resp.version ? `v${resp.version}` : "новой версии";
-        if (bannerTxt) bannerTxt.textContent = `Обновлено до ${verStr}! Перезагрузка...`;
         if (updStatus) updStatus.textContent = `Обновлено до ${verStr}! Перезагрузка страницы...`;
         setTimeout(() => {
           window.location.reload();
@@ -2369,11 +2544,16 @@
         }
 
         if (resp.hasUpdate) {
-          setUpdateIndicators(true, resp.remoteVersion);
-          if (updStatus) updStatus.textContent = `Доступно обновление v${resp.remoteVersion}.`;
+          setUpdateIndicators(
+            true,
+            resp.remoteVersion,
+            resp.changelog || null,
+            Boolean(resp.bannerDismissed)
+          );
+          if (updStatus) updStatus.textContent = "Доступно обновление.";
         } else {
-          setUpdateIndicators(false, "");
-          if (!silent && updStatus) updStatus.textContent = "У вас установлена актуальная версия.";
+          setUpdateIndicators(false, "", null, false);
+          if (updStatus) updStatus.textContent = "У вас установлена актуальная версия.";
         }
       }
     );
@@ -2412,6 +2592,9 @@
           <span>Автопечать ЭД</span>
         </div>
         <div class="puos-p-header-actions">
+          <button class="puos-p-icon-btn active" id="puos-layout-btn" type="button" title="Переключить на классический вид" aria-label="Сменить оформление">
+            ${ICON_LAYOUT_CLASSIC_SVG}
+          </button>
           <button class="puos-p-ver-btn" id="puos-ver-btn" type="button" title="Обновление расширения">
             <span>v${CURRENT_VERSION}</span>
             <span class="puos-ver-dot" id="puos-ver-dot"></span>
@@ -2422,8 +2605,8 @@
       <div class="puos-p-update-banner" id="puos-update-banner">
         <span id="puos-update-text" style="font-weight:700;"></span>
         <div class="puos-p-update-actions">
-          <button class="puos-p-btn puos-p-btn-blue" id="puos-update-reload-btn" type="button" style="padding:4px 10px; font-size:12px;">
-            Обновить
+          <button class="puos-p-btn puos-p-btn-blue" id="puos-update-details-btn" type="button" style="padding:4px 10px; font-size:12px;">
+            Подробнее
           </button>
           <button class="puos-p-update-close" id="puos-update-close-btn" type="button" title="Скрыть уведомление" aria-label="Скрыть уведомление">
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round">
@@ -2434,10 +2617,13 @@
         </div>
       </div>
 
+      <!-- Закреплённый верхний блок периода (для пошагового вида) -->
+      <div class="puos-wizard-pinned" id="puos-wizard-pinned"></div>
+
       <div class="puos-p-body">
         <!-- Основной экран -->
-        <div id="puos-sec-main" style="display:flex; flex-direction:column; gap:11px;">
-          <div class="puos-p-card">
+        <div id="puos-sec-main" style="display:flex; flex-direction:column; gap:10px;">
+          <div class="puos-p-card" id="puos-period-card">
             <div class="puos-p-row" style="justify-content:space-between;">
               <span class="puos-p-label">Период выездок (дата создания ЭД)</span>
             </div>
@@ -2470,8 +2656,47 @@
             </div>
           </div>
 
+          <!-- Пошаговый мастер (Аккордеон, без галочек на этапах) -->
+          <div id="puos-sec-wizard" class="puos-sec-wizard">
+            <div class="puos-acc-item open" data-acc="1">
+              <div class="puos-acc-head" data-acc-toggle="1">
+                <div class="puos-acc-head-left">
+                  <span class="puos-step-num active">1</span>
+                  <span class="puos-acc-title">Фильтрация и печать талонов ЭД</span>
+                </div>
+                <span class="puos-acc-chev">▾</span>
+              </div>
+              <div class="puos-acc-body">
+                <div class="puos-wiz-muted">Откроет «Реестр ЭД», выставит выбранный период, соберёт все PDF без лишних вкладок и склеит в один файл на печать.</div>
+                <div id="puos-wiz-step1-options" style="display:flex; flex-direction:column; gap:8px;"></div>
+                <button class="puos-p-btn puos-p-btn-blue" id="puos-wiz-btn-collect" type="button" style="width:100%;">
+                  Собрать и распечатать ЭД
+                </button>
+                <button class="puos-p-btn puos-p-btn-soft" id="puos-wiz-btn-filter" type="button" style="width:100%; padding:7px 10px; font-size:12px;">
+                  Только применить фильтр
+                </button>
+              </div>
+            </div>
+
+            <div class="puos-acc-item" data-acc="2">
+              <div class="puos-acc-head" data-acc-toggle="2">
+                <div class="puos-acc-head-left">
+                  <span class="puos-step-num">2</span>
+                  <span class="puos-acc-title">Сводный отчёт за смену</span>
+                </div>
+                <span class="puos-acc-chev">▾</span>
+              </div>
+              <div class="puos-acc-body">
+                <div class="puos-wiz-muted">Закажет отчёт в «Реестре ЭД», дождётся готовности в «Отчётах», скачает .xlsx, оформит сводную таблицу и откроет печать.</div>
+                <button class="puos-p-btn puos-p-btn-navy" id="puos-wiz-btn-report" type="button" style="width:100%;">
+                  Сформировать и распечатать отчёт
+                </button>
+              </div>
+            </div>
+          </div>
+
           <!-- Опции -->
-          <div class="puos-p-checks">
+          <div class="puos-p-checks" id="puos-checks-block">
             <label class="puos-p-check-row">
               <input type="checkbox" id="puos-auto-print" checked />
               <span>Сразу открыть окно печати после склейки PDF</span>
@@ -2499,8 +2724,8 @@
             </div>
           </div>
 
-          <!-- Памятка -->
-          <details class="puos-p-guide">
+          <!-- Памятка (для классического вида) -->
+          <details class="puos-p-guide" id="puos-guide-classic">
             <summary>Как работает расширение</summary>
             <ol class="puos-p-guide-steps">
               <li>Выберите дату (<b>Сегодня</b>, <b>Вчера</b> или <b>Свой</b>) и смену (<b>День 07–19</b> или <b>Ночь 19–07</b>).</li>
@@ -2510,7 +2735,7 @@
           </details>
 
           <!-- Прогресс и сворачиваемый журнал -->
-          <div class="puos-p-progress-wrap">
+          <div class="puos-p-progress-wrap" id="puos-progress-wrap">
             <div id="puos-prog-box" style="display:none;">
               <div class="puos-p-row" style="justify-content:space-between; font-size:11.5px; margin-bottom:4px;">
                 <span id="puos-prog-label" style="font-weight:600; color:#263240;">0 / 0</span>
@@ -2519,9 +2744,9 @@
               <div class="puos-p-prog-track"><div class="puos-p-prog-fill" id="puos-prog-fill"></div></div>
             </div>
 
-            <div class="puos-p-counters">
+            <div class="puos-p-counters" id="puos-counters-row">
               <div class="puos-p-pills">
-                <span class="puos-pill puos-pill-ok" id="puos-cnt-ok" title="Собрано PDF">✓ 0</span>
+                <span class="puos-pill puos-pill-ok" id="puos-cnt-ok" title="Собрано">✓ 0</span>
                 <span class="puos-pill puos-pill-warn" id="puos-cnt-skip" title="Пропущено">⏭ 0</span>
                 <span class="puos-pill puos-pill-err" id="puos-cnt-err" title="Ошибки">✕ 0</span>
               </div>
@@ -2534,18 +2759,22 @@
 
         <!-- Вкладка: Обновление (по клику на версию в шапке) -->
         <div id="puos-sec-settings" class="puos-p-section-hidden" style="display:flex; flex-direction:column; gap:10px;">
-          <div class="puos-p-info-card" style="display:flex; flex-direction:column; gap:8px;">
+          <div class="puos-p-info-card" style="display:flex; flex-direction:column; gap:10px;">
             <div class="puos-p-row" style="justify-content:space-between;">
-              <span class="puos-p-label">Обновление с GitHub</span>
-              <span style="font-size:12px; font-weight:700; color:#0958d9;">v${CURRENT_VERSION}</span>
+              <span class="puos-p-label" style="font-size:13px;">Обновление</span>
+              <span id="puos-upd-remote-ver" style="font-size:12.5px; font-weight:700; color:#0958d9; display:none;"></span>
             </div>
-            <div id="puos-upd-status" style="font-size:12px; color:#555;">Нажмите «Проверить обновления».</div>
-            <div class="puos-p-row">
-              <button class="puos-p-btn puos-p-btn-navy" id="puos-btn-check-update" type="button" style="flex:1; padding:6px 8px; font-size:12px;">
+            <div id="puos-upd-status" style="font-size:12.5px; color:#4b5563;">Нажмите «Проверить обновления».</div>
+            <div class="puos-changelog-box" id="puos-changelog-box">
+              <div class="puos-changelog-title" id="puos-changelog-title"></div>
+              <ul class="puos-changelog-list" id="puos-changelog-list"></ul>
+            </div>
+            <div class="puos-p-row" style="gap:8px;">
+              <button class="puos-p-btn puos-p-btn-navy" id="puos-btn-check-update" type="button" style="flex:1; padding:8px 10px; font-size:12.5px;">
                 Проверить обновления
               </button>
-              <button class="puos-p-btn puos-p-btn-gray" id="puos-btn-reload-ext" type="button" style="padding:6px 10px; font-size:12px;" title="Перезапустить расширение">
-                ↻ Перезапуск
+              <button class="puos-p-btn puos-p-btn-gray" id="puos-btn-reload-ext" type="button" style="padding:8px 12px; font-size:12.5px;" title="Перезапустить расширение">
+                Перезапуск
               </button>
             </div>
           </div>
@@ -2570,12 +2799,15 @@
             <span>Сформировать и распечатать отчёт</span>
           </button>
         </div>
-        <div class="puos-p-footer-row">
+        <div class="puos-p-footer-row" id="puos-footer-row-bottom">
+          <button class="puos-p-btn puos-p-btn-red" id="puos-wiz-stop-btn" type="button" style="flex:1; padding:7px 8px; font-size:12.5px; display:none;">
+            ■ Остановить
+          </button>
           <button class="puos-p-btn puos-p-btn-soft" id="puos-filter-only-btn" type="button" style="flex:1; padding:7px 8px; font-size:12px;">
             Только применить фильтр
           </button>
-          <button class="puos-p-btn puos-p-btn-soft" id="puos-btn-back-main" type="button" style="flex:1; padding:7px 8px; font-size:12px; display:none;">
-            ← Вернуться к панели печати
+          <button class="puos-p-btn puos-p-btn-gray" id="puos-btn-back-main" type="button" style="flex:1; padding:7px 8px; font-size:12.5px; display:none;">
+            ← Вернуться к работе
           </button>
           <button class="puos-p-btn puos-p-btn-gray" id="puos-footer-close-btn" type="button" title="Закрыть панель" aria-label="Закрыть панель" style="width:38px; height:34px; padding:0; flex:none;">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round">
@@ -2735,6 +2967,9 @@
     document.getElementById("puos-auto-fab").addEventListener("click", () => setPanelOpen(true));
     document.getElementById("puos-footer-close-btn").addEventListener("click", () => setPanelOpen(false));
     document.getElementById("puos-ver-btn").addEventListener("click", () => {
+      if (updateAvailable) {
+        dismissUpdateBannerForSession();
+      }
       switchView(activeView === "settings" ? "main" : "settings");
     });
     document.getElementById("puos-btn-back-main").addEventListener("click", () => switchView("main"));
@@ -2764,10 +2999,40 @@
       runCreateAndPrintReport();
     });
 
-    // Кнопка «Только применить фильтр»
+    // Кнопка «Только применить фильтр» (классический вид)
     document.getElementById("puos-filter-only-btn").addEventListener("click", () => {
       if (isRunning) return;
       runFilterOnly();
+    });
+
+    // Кнопки пошагового мастера (Аккордеон) и переключатель вида
+    document.querySelectorAll("#puos-sec-wizard [data-acc-toggle]").forEach((head) => {
+      head.addEventListener("click", () => {
+        openWizardStep(head.getAttribute("data-acc-toggle"));
+      });
+    });
+    document.getElementById("puos-wiz-btn-collect").addEventListener("click", () => {
+      if (isRunning) return;
+      runCollectAndPrint();
+    });
+    document.getElementById("puos-wiz-btn-filter").addEventListener("click", () => {
+      if (isRunning) return;
+      runFilterOnly();
+    });
+    document.getElementById("puos-wiz-btn-report").addEventListener("click", () => {
+      if (isRunning) return;
+      runCreateAndPrintReport();
+    });
+    document.getElementById("puos-wiz-stop-btn").addEventListener("click", () => {
+      if (!isRunning) return;
+      stopRequested = true;
+      appendLog("Запрошена остановка...", "warn");
+    });
+
+    applyLayout(getSavedLayout());
+    document.getElementById("puos-layout-btn").addEventListener("click", () => {
+      if (isRunning) return;
+      applyLayout(layoutMode === "wizard" ? "classic" : "wizard");
     });
 
     // Повторная печать / скачивание последнего собранного PDF
@@ -2795,11 +3060,12 @@
       }
     });
     document.getElementById("puos-btn-reload-ext").addEventListener("click", reloadExtensionAndPage);
-    document.getElementById("puos-update-reload-btn").addEventListener("click", runOneClickUpdate);
+    document.getElementById("puos-update-details-btn").addEventListener("click", () => {
+      dismissUpdateBannerForSession();
+      switchView("settings");
+    });
     document.getElementById("puos-update-close-btn").addEventListener("click", () => {
-      updateBannerDismissed = true;
-      const banner = document.getElementById("puos-update-banner");
-      if (banner) banner.classList.remove("visible");
+      dismissUpdateBannerForSession();
     });
 
     // Автовыравнивание относительно шапки и чата ПУОС

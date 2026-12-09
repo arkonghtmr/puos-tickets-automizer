@@ -36,12 +36,8 @@ function normalizeRepo(raw) {
   return repo.replace(/\.git$/i, "").replace(/^\/+|\/+$/g, "");
 }
 
-async function fetchRemoteManifest(repo, branch, path) {
-  const cleanPath = String(path || "current").replace(/^\/+|\/+$/g, "");
-  const manifestPath = cleanPath ? `${cleanPath}/manifest.json` : "manifest.json";
-
-  // 1. Сначала GitHub API (нет 5-минутного кэша raw CDN)
-  const apiUrl = `https://api.github.com/repos/${repo}/contents/${manifestPath}?ref=${encodeURIComponent(branch)}`;
+async function fetchRemoteJson(repo, branch, filePath) {
+  const apiUrl = `https://api.github.com/repos/${repo}/contents/${filePath}?ref=${encodeURIComponent(branch)}`;
   try {
     const res = await fetch(apiUrl, {
       cache: "no-store",
@@ -52,13 +48,83 @@ async function fetchRemoteManifest(repo, branch, path) {
     }
   } catch (_) {}
 
-  // 2. Резерв: raw.githubusercontent.com
-  const rawUrl = `https://raw.githubusercontent.com/${repo}/${encodeURIComponent(branch)}/${manifestPath}?t=${Date.now()}`;
+  const rawUrl = `https://raw.githubusercontent.com/${repo}/${encodeURIComponent(branch)}/${filePath}?t=${Date.now()}`;
   const rawRes = await fetch(rawUrl, { cache: "no-store" });
   if (!rawRes.ok) {
     throw new Error(`Сервер обновлений вернул HTTP ${rawRes.status}`);
   }
   return await rawRes.json();
+}
+
+async function fetchRemoteManifest(repo, branch, path) {
+  const cleanPath = String(path || "current").replace(/^\/+|\/+$/g, "");
+  const manifestPath = cleanPath ? `${cleanPath}/manifest.json` : "manifest.json";
+  return await fetchRemoteJson(repo, branch, manifestPath);
+}
+
+async function fetchRemoteChangelog(repo, branch, path, remoteVersion) {
+  const cleanPath = String(path || "current").replace(/^\/+|\/+$/g, "");
+  const changelogPath = cleanPath ? `${cleanPath}/changelog.json` : "changelog.json";
+
+  // 1. Сначала пробуем changelog.json из репозитория
+  try {
+    const data = await fetchRemoteJson(repo, branch, changelogPath);
+    if (data && Array.isArray(data.items) && data.items.length > 0) {
+      return {
+        title: String(data.title || "").trim(),
+        items: data.items.map((x) => String(x || "").trim()).filter(Boolean),
+      };
+    }
+  } catch (_) {}
+
+  // 2. Резерв: берём описание последнего коммита на ветке (формат «vX.Y.Z: Заголовок» + «- пункт»)
+  try {
+    const commitUrl = `https://api.github.com/repos/${repo}/commits/${encodeURIComponent(branch)}`;
+    const res = await fetch(commitUrl, {
+      cache: "no-store",
+      headers: { Accept: "application/vnd.github+json" },
+    });
+    if (res.ok) {
+      const json = await res.json();
+      const message = (json && json.commit && json.commit.message) || "";
+      const lines = message
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+        .filter(Boolean);
+      if (lines.length > 0) {
+        const title = lines[0].replace(/^(?:Release\s+)?v?\d+\.\d+\.\d+[:\s—–-]*/i, "").trim();
+        const items = lines
+          .slice(1)
+          .filter((l) => /^[-•*]\s+/.test(l))
+          .map((l) => l.replace(/^[-•*]\s+/, "").trim())
+          .filter(Boolean);
+        if (title || items.length > 0) {
+          return { title, items };
+        }
+      }
+    }
+  } catch (_) {}
+
+  return { title: remoteVersion ? `Версия v${remoteVersion}` : "", items: [] };
+}
+
+async function isBannerDismissedInSession(version) {
+  try {
+    if (!chrome.storage || !chrome.storage.session) return false;
+    const data = await chrome.storage.session.get("puos_dismissed_update_ver");
+    return Boolean(data && data.puos_dismissed_update_ver && data.puos_dismissed_update_ver === String(version || ""));
+  } catch (_) {
+    return false;
+  }
+}
+
+async function setBannerDismissedInSession(version) {
+  try {
+    if (!chrome.storage || !chrome.storage.session) return;
+    await chrome.storage.session.set({
+      puos_dismissed_update_ver: String(version || ""),
+    });
+  } catch (_) {}
 }
 
 // ----------------------------------------------------------------------------
@@ -245,6 +311,13 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     return true;
   }
 
+  if (msg.type === "PUOS_DISMISS_UPDATE_BANNER") {
+    setBannerDismissedInSession(msg.version || "").then(() => {
+      sendResponse({ ok: true });
+    });
+    return true;
+  }
+
   if (msg.type === "PUOS_CHECK_UPDATE") {
     (async () => {
       try {
@@ -265,12 +338,20 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
         const remoteManifest = await fetchRemoteManifest(repo, branch, path);
         const remoteVersion = remoteManifest.version || "0.0.0";
         const hasUpdate = compareVersions(remoteVersion, localVersion) > 0;
+        const bannerDismissed = hasUpdate
+          ? await isBannerDismissedInSession(remoteVersion)
+          : false;
+        const changelog = hasUpdate
+          ? await fetchRemoteChangelog(repo, branch, path, remoteVersion)
+          : null;
 
         sendResponse({
           ok: true,
           localVersion,
           remoteVersion,
           hasUpdate,
+          bannerDismissed,
+          changelog,
           repo,
           branch,
           zipUrl: `https://github.com/${repo}/archive/refs/heads/${encodeURIComponent(branch)}.zip`,
