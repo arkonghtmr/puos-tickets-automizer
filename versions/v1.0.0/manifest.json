@@ -1,0 +1,65 @@
+{
+  "manifest_version": 3,
+  "name": "ПУОС — Автопечать Реестра ЭД",
+  "version": "1.0.0",
+  "description": "Автоматический сбор, печать талонов ЭД и формирование сводного отчёта на сайте ПУОС (puos.mos.ru).",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA8DF7Ogt0GwDlQcjDRnpOxTaFPvgIaJtrIekESa1ZFeoKaBI6lQ/FBJWNr7acNuyE3H9IKFUkFnCYh+q6F03sfsvThhfQOfEthKr60DghdQA8sCYwbINyb2Xc8/RaT+BRCgje9iZ/LIERDpzLs++Hsjkt6oN0GPe0VWXvVNG03tA1iml+lBxoMkIqxTf2BU6/zHeymV704r0TmPAQk0KvLicVYXiq4BFPmX6lZJ+PKRO9/YAXjZ1DNChos8fsqbMN23ohCpj7Xv/JmfKRjQBqsMWd1yBMez4J0Fn7Sez5aUdDo/an73IdruWMDDeDcSCupEw/sucniDr+MEHrmuYoHwIDAQAB",
+  "icons": {
+    "128": "icon.png"
+  },
+  "action": {
+    "default_title": "ПУОС — Автопечать Реестра ЭД",
+    "default_icon": {
+      "128": "icon.png"
+    }
+  },
+  "permissions": [
+    "nativeMessaging",
+    "storage",
+    "notifications"
+  ],
+  "host_permissions": [
+    "https://api.github.com/*",
+    "https://raw.githubusercontent.com/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://puos.mos.ru/*"
+      ],
+      "js": [
+        "page_hook.js"
+      ],
+      "world": "MAIN",
+      "run_at": "document_start"
+    },
+    {
+      "matches": [
+        "https://puos.mos.ru/*"
+      ],
+      "js": [
+        "lib/pdf-lib.min.js",
+        "content.js"
+      ],
+      "css": [
+        "panel.css"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "github.json",
+        "print.html",
+        "report.html"
+      ],
+      "matches": [
+        "https://puos.mos.ru/*"
+      ]
+    }
+  ]
+}

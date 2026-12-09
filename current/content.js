@@ -9,7 +9,7 @@
   const CURRENT_VERSION =
     typeof chrome !== "undefined" && chrome.runtime && chrome.runtime.getManifest
       ? chrome.runtime.getManifest().version
-      : "0.2.1";
+      : "1.0.0";
 
   let isRunning = false;
   let stopRequested = false;
@@ -24,6 +24,7 @@
   let latestRemoteVersion = "";
   let logLines = [];
   let lastMergedResult = null;
+  let notifyAudioCtx = null;
   let ghConfigCache = {
     repo: "arkonghtmr/puos-tickets-automizer",
     branch: "main",
@@ -1345,6 +1346,102 @@
   }
 
   // ===========================================================================
+  // Звуковой сигнал и браузерные уведомления об окончании работы
+  // ===========================================================================
+
+  function unlockNotificationAudio() {
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      if (!notifyAudioCtx) {
+        notifyAudioCtx = new AC();
+      }
+      if (notifyAudioCtx.state === "suspended") {
+        notifyAudioCtx.resume().catch(() => {});
+      }
+    } catch (_) {}
+  }
+
+  async function playCompletionChime(isError = false) {
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      if (!notifyAudioCtx) {
+        notifyAudioCtx = new AC();
+      }
+      if (notifyAudioCtx.state === "suspended") {
+        await notifyAudioCtx.resume();
+      }
+
+      const ctx = notifyAudioCtx;
+      const now = ctx.currentTime + 0.015;
+      // Мягкий лёгкий двухнотный звон: C5 → G5 (успех) или мягкий спад A4 → F4 (ошибка)
+      const notes = isError
+        ? [
+            { freq: 440.0, start: 0, dur: 0.22, gain: 0.1 },
+            { freq: 349.23, start: 0.14, dur: 0.3, gain: 0.1 },
+          ]
+        : [
+            { freq: 523.25, start: 0, dur: 0.34, gain: 0.12 },
+            { freq: 783.99, start: 0.11, dur: 0.44, gain: 0.13 },
+          ];
+
+      for (const n of notes) {
+        const osc = ctx.createOscillator();
+        const overtone = ctx.createOscillator();
+        const env = ctx.createGain();
+        const overtoneGain = ctx.createGain();
+
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(n.freq, now + n.start);
+
+        overtone.type = "sine";
+        overtone.frequency.setValueAtTime(n.freq * 2, now + n.start);
+        overtoneGain.gain.setValueAtTime(0.14, now + n.start);
+
+        env.gain.setValueAtTime(0.0001, now + n.start);
+        env.gain.linearRampToValueAtTime(n.gain, now + n.start + 0.016);
+        env.gain.exponentialRampToValueAtTime(0.0001, now + n.start + n.dur);
+
+        osc.connect(env);
+        overtone.connect(overtoneGain);
+        overtoneGain.connect(env);
+        env.connect(ctx.destination);
+
+        osc.start(now + n.start);
+        overtone.start(now + n.start);
+        osc.stop(now + n.start + n.dur + 0.02);
+        overtone.stop(now + n.start + n.dur + 0.02);
+      }
+    } catch (_) {}
+  }
+
+  function isUserAwayFromTab() {
+    return Boolean(document.hidden || !document.hasFocus());
+  }
+
+  function notifyTaskFinished({ title, message, isError = false, wasAway = false, preferResultTab = false }) {
+    playCompletionChime(isError);
+
+    if (!wasAway) return;
+    if (typeof chrome !== "undefined" && chrome.runtime && chrome.runtime.sendMessage) {
+      try {
+        chrome.runtime.sendMessage(
+          {
+            type: "PUOS_SHOW_NOTIFICATION",
+            title: title || "ПУОС — Автопечать ЭД",
+            message: message || "Работа выполнена.",
+            preferResultTab: Boolean(preferResultTab),
+          },
+          () => {
+            void chrome.runtime.lastError;
+          }
+        );
+      } catch (_) {}
+    }
+  }
+
+  // ===========================================================================
   // Сценарий: «Сформировать и распечатать отчёт» (Реестр ЭД → Отчёты → Сводная)
   // ===========================================================================
 
@@ -1737,6 +1834,7 @@
 
   async function runCreateAndPrintReport() {
     if (isRunning) return;
+    unlockNotificationAudio();
     let opts;
     try {
       opts = readFormOptions();
@@ -1789,6 +1887,7 @@
 
       const fallbackName = `ПУОС_Отчет_${opts.startDate}_${opts.startTime.slice(0, 5).replace(":", "-")}_${opts.endDate}_${opts.endTime.slice(0, 5).replace(":", "-")}.xlsx`;
       const shouldAutoPrint = opts.autoPrint && !opts.testMode;
+      const wasAway = isUserAwayFromTab();
 
       await sendReportToPreviewTab(
         fileRes.bytes,
@@ -1807,9 +1906,25 @@
           : "Открыт предпросмотр сводного отчёта (без автопечати).",
         "ok"
       );
+
+      notifyTaskFinished({
+        title: "ПУОС — Сводный отчёт готов",
+        message: `Отчёт № ${readyReport.reportId} (${opts.periodLabel}) сформирован и готов к печати.`,
+        wasAway,
+        preferResultTab: true,
+      });
     } catch (err) {
-      appendLog(`[ОШИБКА] ${err.message || err}`, "err");
+      const msg = err.message || String(err);
+      appendLog(`[ОШИБКА] ${msg}`, "err");
       updateProgressUI(0, 0, 0, 0, 1);
+      if (!stopRequested) {
+        notifyTaskFinished({
+          title: "ПУОС — Ошибка формирования отчёта",
+          message: msg,
+          isError: true,
+          wasAway: isUserAwayFromTab(),
+        });
+      }
     } finally {
       isRunning = false;
       stopRequested = false;
@@ -1819,6 +1934,7 @@
 
   async function runFilterOnly() {
     if (isRunning) return;
+    unlockNotificationAudio();
     let opts;
     try {
       opts = readFormOptions();
@@ -1842,11 +1958,15 @@
         opts.endDate,
         opts.endTime
       );
-      appendLog(
-        `Готово! В «Реестре ЭД» выставлен период ${opts.periodLabel}.` +
-          (res.total !== null ? ` Найдено ЭД: ${res.total}.` : ""),
-        "ok"
-      );
+      const summaryText =
+        `В «Реестре ЭД» выставлен период ${opts.periodLabel}.` +
+        (res.total !== null ? ` Найдено ЭД: ${res.total}.` : "");
+      appendLog(`Готово! ${summaryText}`, "ok");
+      notifyTaskFinished({
+        title: "ПУОС — Фильтр применён",
+        message: summaryText,
+        wasAway: isUserAwayFromTab(),
+      });
     } catch (err) {
       appendLog(`[ОШИБКА] ${err.message || err}`, "err");
     } finally {
@@ -1858,6 +1978,7 @@
 
   async function runCollectAndPrint() {
     if (isRunning) return;
+    unlockNotificationAudio();
     let opts;
     try {
       opts = readFormOptions();
@@ -2034,6 +2155,7 @@
 
       if (!stopRequested) {
         const shouldAutoPrint = opts.autoPrint && !opts.testMode;
+        const wasAway = isUserAwayFromTab();
         appendLog(
           shouldAutoPrint
             ? "Открываю объединённый PDF и окно печати..."
@@ -2041,9 +2163,24 @@
           "info"
         );
         await sendMergedPdfToPrintTab(lastMergedResult, shouldAutoPrint);
+        notifyTaskFinished({
+          title: "ПУОС — Талоны ЭД готовы к печати",
+          message: `Собрано ${merged.docCount} ЭД (${merged.pageCount} стр.) за период ${opts.periodLabel}.`,
+          wasAway,
+          preferResultTab: true,
+        });
       }
     } catch (err) {
-      appendLog(`[ОШИБКА] ${err.message || err}`, "err");
+      const msg = err.message || String(err);
+      appendLog(`[ОШИБКА] ${msg}`, "err");
+      if (!stopRequested) {
+        notifyTaskFinished({
+          title: "ПУОС — Ошибка сбора ЭД",
+          message: msg,
+          isError: true,
+          wasAway: isUserAwayFromTab(),
+        });
+      }
     } finally {
       isRunning = false;
       stopRequested = false;

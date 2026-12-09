@@ -1,0 +1,767 @@
+/* ==================== Круглая кнопка над чатом (в стиле ПУОС) ==================== */
+#puos-auto-fab-wrap {
+  position: fixed;
+  right: 20px;
+  bottom: 94px;
+  z-index: 2147483646 !important;
+  display: flex;
+  align-items: center;
+  transition: opacity 0.15s ease, transform 0.15s ease;
+}
+#puos-auto-fab-wrap.hidden {
+  opacity: 0;
+  pointer-events: none;
+  transform: scale(0.85);
+}
+
+#puos-auto-fab-tip {
+  position: absolute;
+  right: 68px;
+  white-space: nowrap;
+  background: #002b66;
+  color: #fff;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+  font-size: 12px;
+  font-weight: 500;
+  padding: 6px 10px;
+  border-radius: 4px;
+  box-shadow: 0 3px 10px rgba(0, 32, 80, 0.28);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.15s ease;
+}
+#puos-auto-fab-wrap:hover #puos-auto-fab-tip {
+  opacity: 1;
+}
+
+#puos-auto-fab {
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  border: none;
+  background: #00449e;
+  color: #fff;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  box-shadow: 0 4px 14px rgba(0, 48, 120, 0.34);
+  transition: background 0.15s ease, transform 0.12s ease;
+}
+#puos-auto-fab:hover {
+  background: #1890ff;
+}
+#puos-auto-fab:active {
+  transform: scale(0.95);
+}
+
+#puos-fab-dot {
+  display: none;
+  position: absolute;
+  top: 1px;
+  right: 1px;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: #ff4d4f;
+  border: 2px solid #fff;
+}
+#puos-fab-dot.visible {
+  display: block;
+}
+
+/* ==================== Боковая панель (Сайдбар ПУОС) ==================== */
+#puos-auto-panel {
+  position: fixed;
+  top: 0;
+  bottom: 0;
+  right: 0;
+  width: 376px;
+  max-width: 95vw;
+  z-index: 2147483647 !important;
+  background: #ffffff;
+  color: #222;
+  border-left: 1px solid #d4dfec;
+  box-shadow: -6px 0 24px rgba(0, 36, 90, 0.18);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+  font-size: 13px;
+  display: flex;
+  flex-direction: column;
+  transform: translateX(100%);
+  transition: transform 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
+  overflow: hidden;
+}
+
+/* Сжатие интерфейса ПУОС при открытом сайдбаре */
+html.puos-sidebar-open body {
+  padding-right: 376px !important;
+  box-sizing: border-box !important;
+  overflow-x: hidden;
+}
+#puos-auto-panel.open {
+  transform: translateX(0);
+}
+#puos-auto-panel * {
+  box-sizing: border-box;
+}
+
+/* Шапка сайдбара — вровень и в цвет шапки ПУОС (#003c8f) */
+.puos-p-header {
+  background: #003c8f;
+  color: #fff;
+  min-height: 54px;
+  padding: 0 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-shrink: 0;
+  user-select: none;
+}
+.puos-p-title {
+  font-weight: 600;
+  font-size: 13.5px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.puos-p-badge {
+  background: #1890ff;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 6px;
+  border-radius: 3px;
+  letter-spacing: 0.3px;
+}
+.puos-p-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.puos-p-ver-btn {
+  background: rgba(255, 255, 255, 0.13);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  color: #e6f4ff;
+  font-size: 12px;
+  font-weight: 600;
+  height: 26px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0 9px;
+  border-radius: 3px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  white-space: nowrap;
+  transition: background 0.12s;
+}
+.puos-p-ver-btn:hover,
+.puos-p-ver-btn.active {
+  background: rgba(255, 255, 255, 0.24);
+  border-color: rgba(255, 255, 255, 0.42);
+  color: #fff;
+}
+.puos-ver-dot {
+  display: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #ff4d4f;
+}
+.puos-ver-dot.visible {
+  display: inline-block;
+}
+
+/* Баннер обновления */
+.puos-p-update-banner {
+  display: none;
+  background: #e6f4ff;
+  border-bottom: 1px solid #91caff;
+  padding: 8px 10px 8px 14px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  color: #003a8c;
+  flex-shrink: 0;
+}
+.puos-p-update-banner.visible {
+  display: flex;
+}
+.puos-p-update-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+.puos-p-update-close {
+  background: transparent;
+  border: none;
+  color: #003a8c;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border-radius: 3px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0.72;
+}
+.puos-p-update-close:hover {
+  background: rgba(0, 58, 140, 0.1);
+  opacity: 1;
+}
+
+/* Тело сайдбара */
+.puos-p-body {
+  padding: 13px 14px;
+  flex: 1;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+
+.puos-p-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.puos-p-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.puos-p-label {
+  font-size: 12px;
+  font-weight: 700;
+  color: #263240;
+  white-space: nowrap;
+}
+
+/* Карточка выбора периода */
+.puos-p-card {
+  background: #f7faff;
+  border: 1px solid #d6e4f5;
+  border-radius: 5px;
+  padding: 10px 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+/* Быстрые кнопки дат: Сегодня / Вчера / Свой */
+.puos-quick-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  gap: 5px;
+}
+.puos-quick-btn {
+  border: 1px solid #c5d9f0;
+  background: #ffffff;
+  color: #1d395c;
+  border-radius: 4px;
+  height: 28px;
+  padding: 0 7px;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  white-space: nowrap;
+  transition: all 0.12s ease;
+}
+.puos-quick-btn:hover {
+  background: #e6f4ff;
+  border-color: #69b1ff;
+  color: #0958d9;
+}
+.puos-quick-btn.active {
+  background: #1890ff;
+  border-color: #1890ff;
+  color: #ffffff;
+}
+
+/* Сегментированный переключатель смен: День / Ночь */
+.puos-p-seg {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  background: #e3edf8;
+  padding: 2px;
+  border-radius: 4px;
+  gap: 2px;
+}
+.puos-p-seg-btn {
+  border: none;
+  background: transparent;
+  color: #41556e;
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 6px 4px;
+  border-radius: 3px;
+  cursor: pointer;
+  transition: all 0.12s ease;
+  white-space: nowrap;
+}
+.puos-p-seg-btn:hover {
+  color: #0958d9;
+}
+.puos-p-seg-btn.active {
+  background: #ffffff;
+  color: #003c8f;
+  box-shadow: 0 1px 2px rgba(0, 44, 102, 0.14);
+}
+
+/* Поля даты и времени */
+.puos-dt-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.puos-dt-row {
+  display: grid;
+  grid-template-columns: 24px 1fr 82px;
+  gap: 6px;
+  align-items: center;
+}
+.puos-dt-tag {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #5b6d82;
+}
+.puos-p-input {
+  height: 30px;
+  border: 1px solid #c9d6e4;
+  border-radius: 4px;
+  padding: 0 8px;
+  font-size: 12.5px;
+  color: #1f2937;
+  background: #fff;
+  width: 100%;
+  font-family: inherit;
+}
+.puos-p-input:focus {
+  outline: none;
+  border-color: #1890ff;
+  box-shadow: 0 0 0 2px rgba(24, 144, 255, 0.14);
+}
+.puos-p-input:disabled {
+  background: #eef2f7;
+  color: #5f6f82;
+  border-color: #d7e1ec;
+  cursor: not-allowed;
+}
+
+/* Чекбоксы */
+.puos-p-checks {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.puos-p-check-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12.5px;
+  color: #2f3b49;
+  cursor: pointer;
+  user-select: none;
+}
+.puos-p-check-row input {
+  accent-color: #1890ff;
+  width: 15px;
+  height: 15px;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+/* Плашка готового объединённого PDF */
+.puos-ready-card {
+  display: none;
+  background: #f0f9eb;
+  border: 1px solid #b7eb8f;
+  border-radius: 5px;
+  padding: 9px 10px;
+  flex-direction: column;
+  gap: 7px;
+}
+.puos-ready-card.visible {
+  display: flex;
+}
+.puos-ready-title {
+  font-size: 12px;
+  font-weight: 700;
+  color: #237804;
+  line-height: 1.35;
+}
+
+/* Компактная сворачиваемая памятка (как в ЕТС) */
+.puos-p-guide {
+  background: #f6f8fb;
+  border: 1px solid #dfe6ef;
+  border-radius: 4px;
+  padding: 7px 10px;
+  font-size: 11.5px;
+  color: #3f4a58;
+  line-height: 1.42;
+}
+.puos-p-guide summary {
+  cursor: pointer;
+  font-weight: 700;
+  font-size: 11.5px;
+  color: #263240;
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  user-select: none;
+}
+.puos-p-guide summary::-webkit-details-marker {
+  display: none;
+}
+.puos-p-guide summary::after {
+  content: "▾";
+  font-size: 11px;
+  color: #7c8796;
+  transition: transform 0.14s;
+}
+.puos-p-guide:not([open]) summary::after {
+  transform: rotate(-90deg);
+}
+.puos-p-guide-steps {
+  margin: 6px 0 0 0;
+  padding-left: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.puos-p-guide-steps b {
+  color: #1a2433;
+}
+
+/* Информационная карточка (для вкладки «Обновление») */
+.puos-p-info-card {
+  background: #f7f9fc;
+  border: 1px solid #dce4ee;
+  border-radius: 5px;
+  padding: 12px;
+  font-size: 12.5px;
+  color: #333;
+  line-height: 1.45;
+}
+.puos-changelog-box {
+  display: none;
+  background: #ffffff;
+  border: 1px solid #b5d6f7;
+  border-radius: 5px;
+  padding: 10px 12px;
+  flex-direction: column;
+  gap: 6px;
+}
+.puos-changelog-box.visible {
+  display: flex;
+}
+.puos-changelog-title {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #003a8c;
+  line-height: 1.35;
+}
+.puos-changelog-list {
+  margin: 0;
+  padding-left: 17px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 12.5px;
+  color: #263240;
+  line-height: 1.42;
+}
+
+/* Прогресс и сворачиваемый журнал */
+.puos-p-progress-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding-top: 2px;
+}
+.puos-p-prog-track {
+  width: 100%;
+  height: 7px;
+  background: #e4ebf3;
+  border-radius: 4px;
+  overflow: hidden;
+}
+.puos-p-prog-fill {
+  height: 100%;
+  width: 0%;
+  background: #1890ff;
+  transition: width 0.2s ease;
+}
+.puos-p-counters {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+}
+.puos-p-pills {
+  display: flex;
+  gap: 5px;
+}
+.puos-pill {
+  padding: 2px 7px;
+  border-radius: 3px;
+  font-size: 11.5px;
+  font-weight: 700;
+}
+.puos-pill-ok { background: #e6f7e9; color: #237804; }
+.puos-pill-warn { background: #fff7e6; color: #ad4e00; }
+.puos-pill-err { background: #fff1f0; color: #cf1322; }
+
+.puos-p-link-btn {
+  background: none;
+  border: none;
+  color: #4f6075;
+  text-decoration: underline;
+  font-size: 12px;
+  cursor: pointer;
+  padding: 0;
+}
+.puos-p-link-btn:hover {
+  color: #0958d9;
+}
+
+.puos-p-log {
+  display: none;
+  background: #1c2430;
+  color: #e6edf5;
+  border-radius: 4px;
+  padding: 8px 9px;
+  font-family: Consolas, Menlo, monospace;
+  font-size: 11.5px;
+  height: 165px;
+  min-height: 165px;
+  max-height: 165px;
+  overflow-y: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+  line-height: 1.45;
+}
+.puos-p-log:empty::before {
+  content: "Журнал пуст — здесь появятся шаги сбора и печати ЭД.";
+  color: #7c8aa0;
+}
+.puos-p-log.open {
+  display: block;
+}
+.puos-log-ok { color: #95de64; }
+.puos-log-warn { color: #ffd666; }
+.puos-log-err { color: #ff7875; }
+.puos-log-info { color: #bae0ff; }
+
+/* Кнопки в стиле ПУОС */
+.puos-p-btn {
+  border: none;
+  border-radius: 4px;
+  padding: 8px 12px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+}
+.puos-p-btn:disabled {
+  opacity: 0.52;
+  cursor: not-allowed;
+}
+.puos-p-btn-blue { background: #1890ff; color: #fff; }
+.puos-p-btn-blue:hover:not(:disabled) { background: #096dd9; }
+.puos-p-btn-navy { background: #00449e; color: #fff; }
+.puos-p-btn-navy:hover:not(:disabled) { background: #003175; }
+.puos-p-btn-green { background: #389e0d; color: #fff; }
+.puos-p-btn-green:hover:not(:disabled) { background: #237804; }
+.puos-p-btn-red { background: #cf1322; color: #fff; }
+.puos-p-btn-red:hover:not(:disabled) { background: #a8071a; }
+.puos-p-btn-gray { background: #e3e8ef; color: #222; }
+.puos-p-btn-gray:hover:not(:disabled) { background: #d2dbe6; }
+.puos-p-btn-soft {
+  background: #ffffff;
+  color: #1f334d;
+  border: 1px solid #c5d5e8;
+  box-shadow: 0 1px 2px rgba(0, 32, 80, 0.04);
+}
+.puos-p-btn-soft:hover:not(:disabled) {
+  background: #eef6ff;
+  border-color: #69b1ff;
+  color: #0958d9;
+}
+
+/* Закреплённый футер сайдбара */
+.puos-p-footer {
+  background: #f0f4fa;
+  border-top: 1px solid #d5e0ee;
+  padding: 10px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  flex-shrink: 0;
+}
+.puos-p-footer-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+}
+.puos-p-footer-row.hidden {
+  display: none;
+}
+.puos-p-section-hidden {
+  display: none !important;
+}
+
+/* Кнопка переключения режима оформления в шапке */
+.puos-p-icon-btn {
+  background: rgba(255, 255, 255, 0.13);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  color: #e6f4ff;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border-radius: 3px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  transition: background 0.12s;
+}
+.puos-p-icon-btn:hover,
+.puos-p-icon-btn.active {
+  background: rgba(255, 255, 255, 0.26);
+  border-color: rgba(255, 255, 255, 0.42);
+  color: #ffffff;
+}
+
+/* ==================== Пошаговый мастер (Аккордеон в стиле ЕТС) ==================== */
+.puos-wizard-pinned {
+  display: none;
+  background: #f3f7fc;
+  border-bottom: 1px solid #d5e2f2;
+  padding: 10px 14px;
+  flex-direction: column;
+  gap: 8px;
+  flex-shrink: 0;
+}
+#puos-auto-panel.puos-layout-wizard .puos-wizard-pinned.visible {
+  display: flex;
+}
+#puos-auto-panel.puos-layout-wizard .puos-wizard-pinned .puos-p-card {
+  background: transparent;
+  border: none;
+  padding: 0;
+  gap: 8px;
+}
+
+.puos-sec-wizard {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.puos-acc-item {
+  border: 1px solid #dce5f0;
+  border-radius: 5px;
+  background: #ffffff;
+  overflow: hidden;
+  transition: border-color 0.14s ease, box-shadow 0.14s ease;
+}
+.puos-acc-item.open {
+  border-color: #1890ff;
+  box-shadow: 0 2px 8px rgba(24, 144, 255, 0.08);
+}
+.puos-acc-head {
+  padding: 8px 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  cursor: pointer;
+  user-select: none;
+}
+.puos-acc-head:hover {
+  background: rgba(24, 144, 255, 0.05);
+}
+.puos-acc-head-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.puos-step-num {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #e8eef6;
+  color: #334155;
+  font-size: 11.5px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.puos-step-num.active {
+  background: #1890ff;
+  color: #ffffff;
+}
+.puos-acc-title {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #1f2937;
+}
+.puos-acc-chev {
+  font-size: 11px;
+  color: #7c8aa0;
+  transition: transform 0.14s ease;
+  flex-shrink: 0;
+}
+.puos-acc-item:not(.open) .puos-acc-chev {
+  transform: rotate(-90deg);
+}
+.puos-acc-body {
+  display: none;
+  flex-direction: column;
+  gap: 8px;
+  padding: 9px 10px 10px;
+  border-top: 1px solid #edf2f8;
+  background: #fafcff;
+}
+.puos-acc-item.open .puos-acc-body {
+  display: flex;
+}
+.puos-wiz-muted {
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: #546273;
+}
+#puos-auto-panel.puos-layout-wizard .puos-p-footer .puos-p-counters {
+  flex: 1;
+  min-width: 0;
+}
+#puos-auto-panel.puos-layout-wizard .puos-p-footer .puos-pill {
+  min-width: 36px;
+  height: 32px;
+  padding: 0 7px;
+  border-radius: 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+}

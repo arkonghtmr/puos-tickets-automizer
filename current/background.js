@@ -10,6 +10,8 @@ const DB_NAME = "puos_tickets_pdf_db";
 const DB_VERSION = 1;
 const STORE_NAME = "pdfs";
 const NATIVE_HOST_NAME = "com.puos.tickets_updater";
+const notificationTargets = new Map(); // notificationId -> { tabId, windowId }
+let lastOpenedResultTab = null; // { tabId, windowId }
 
 // ----------------------------------------------------------------------------
 // Утилиты версий и GitHub
@@ -236,8 +238,11 @@ chrome.runtime.onConnect.addListener((port) => {
           `${page}?id=${encodeURIComponent(id)}${autoPrint ? "&autoprint=1" : ""}`
         );
 
-        await chrome.tabs.create({ url, active: true });
-        port.postMessage({ ok: true, id });
+        const createdTab = await chrome.tabs.create({ url, active: true });
+        if (createdTab && createdTab.id) {
+          lastOpenedResultTab = { tabId: createdTab.id, windowId: createdTab.windowId };
+        }
+        port.postMessage({ ok: true, id, tabId: createdTab ? createdTab.id : null });
       }
     } catch (err) {
       try {
@@ -261,11 +266,78 @@ chrome.action.onClicked.addListener(async (tab) => {
 });
 
 // ----------------------------------------------------------------------------
-// Сообщения от content.js (обновления, перезапуск)
+// Клик по системному уведомлению: возвращаем пользователя на готовую вкладку
 // ----------------------------------------------------------------------------
 
-chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+if (chrome.notifications && chrome.notifications.onClicked) {
+  chrome.notifications.onClicked.addListener(async (notifId) => {
+    const target = notificationTargets.get(notifId);
+    notificationTargets.delete(notifId);
+    try {
+      chrome.notifications.clear(notifId);
+    } catch (_) {}
+    if (!target) return;
+    try {
+      if (target.windowId != null) {
+        await chrome.windows.update(target.windowId, { focused: true });
+      }
+      if (target.tabId != null) {
+        await chrome.tabs.update(target.tabId, { active: true });
+      }
+    } catch (_) {}
+  });
+}
+
+// ----------------------------------------------------------------------------
+// Сообщения от content.js (обновления, перезапуск, уведомления)
+// ----------------------------------------------------------------------------
+
+chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (!msg || !msg.type) return;
+
+  if (msg.type === "PUOS_SHOW_NOTIFICATION") {
+    try {
+      if (!chrome.notifications || !chrome.notifications.create) {
+        sendResponse({ ok: false, error: "notifications API unavailable" });
+        return;
+      }
+      const notifId = `puos_done_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+      const preferResultTab = Boolean(msg.preferResultTab && lastOpenedResultTab);
+      const targetTabId = preferResultTab
+        ? lastOpenedResultTab.tabId
+        : sender && sender.tab
+        ? sender.tab.id
+        : null;
+      const targetWindowId = preferResultTab
+        ? lastOpenedResultTab.windowId
+        : sender && sender.tab
+        ? sender.tab.windowId
+        : null;
+
+      if (targetTabId != null || targetWindowId != null) {
+        notificationTargets.set(notifId, { tabId: targetTabId, windowId: targetWindowId });
+      }
+
+      chrome.notifications.create(
+        notifId,
+        {
+          type: "basic",
+          iconUrl: chrome.runtime.getURL("icon.png"),
+          title: String(msg.title || "ПУОС — Автопечать ЭД"),
+          message: String(msg.message || "Работа выполнена."),
+          priority: 1,
+          silent: true, // Звук воспроизводится мягким сигналом в расширении, без двойного писка ОС
+        },
+        () => {
+          void chrome.runtime.lastError;
+          sendResponse({ ok: true, id: notifId });
+        }
+      );
+    } catch (err) {
+      sendResponse({ ok: false, error: err.message || String(err) });
+    }
+    return true;
+  }
 
   if (msg.type === "PUOS_RELOAD_EXTENSION") {
     sendResponse({ ok: true });
