@@ -1,0 +1,5 @@
+.DS_Store
+__pycache__/
+*.pyc
+updater/com.puos.tickets_updater.json
+updater/target_dir.txt
