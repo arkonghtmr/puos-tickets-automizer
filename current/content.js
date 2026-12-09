@@ -8,7 +8,7 @@
   const CURRENT_VERSION =
     typeof chrome !== "undefined" && chrome.runtime && chrome.runtime.getManifest
       ? chrome.runtime.getManifest().version
-      : "0.1.0";
+      : "0.2.0";
 
   let isRunning = false;
   let stopRequested = false;
@@ -344,7 +344,8 @@
     return activeTabText === "Реестр ЭД" || hasEdRegistryContent();
   }
 
-  function findRegistryNavTab() {
+  function findTopNavTab(matcher) {
+    const isRe = matcher instanceof RegExp;
     const candidates = document.querySelectorAll(
       "a, button, [role='tab'], .ant-menu-item, .ant-tabs-tab, li, span, div"
     );
@@ -352,7 +353,8 @@
     for (const el of candidates) {
       if (isInExtensionUI(el)) continue;
       const txt = (el.textContent || "").replace(/\s+/g, " ").trim();
-      if (txt !== "Реестр ЭД") continue;
+      const ok = isRe ? matcher.test(txt) : txt === matcher;
+      if (!ok) continue;
       if (!isVisible(el)) continue;
       // Верхняя панель навигации сайта (до 240px от верха экрана)
       const rect = el.getBoundingClientRect();
@@ -374,6 +376,101 @@
     const container =
       el.closest("a, button, [role='tab'], .ant-menu-item, .ant-tabs-tab, li") || el;
     return { el, container };
+  }
+
+  function findRegistryNavTab() {
+    return findTopNavTab("Реестр ЭД");
+  }
+
+  function findReportsNavTab() {
+    return findTopNavTab(/^Отч[её]ты$/i);
+  }
+
+  function hasReportsTableContent() {
+    const ths = document.querySelectorAll("thead th");
+    for (const th of ths) {
+      if (isInExtensionUI(th)) continue;
+      const txt = (th.textContent || "").replace(/\s+/g, " ").trim();
+      if (/^(номер\s*\(id\)\s*отч[её]та|вид\s+отч[её]та|статус\s+отч[её]та)$/i.test(txt) && isVisible(th)) {
+        return true;
+      }
+    }
+    const textEls = document.querySelectorAll("div, span, p");
+    for (const el of textEls) {
+      if (isInExtensionUI(el) || el.childElementCount > 4) continue;
+      const txt = (el.textContent || "").replace(/\s+/g, " ").trim();
+      if (/Нашлось\s+\d+\s+отч[её]т/i.test(txt) && isVisible(el)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function findFormedReportsSubTab() {
+    const els = document.querySelectorAll("a, button, li, div, span");
+    const found = [];
+    for (const el of els) {
+      if (isInExtensionUI(el)) continue;
+      const txt = (el.textContent || "").replace(/\s+/g, " ").trim();
+      if (!/^Сформированные\s+отч[её]ты$/i.test(txt)) continue;
+      if (!isVisible(el)) continue;
+      found.push({ el, depth: getDomDepth(el) });
+    }
+    if (!found.length) return null;
+    found.sort((a, b) => b.depth - a.depth);
+    return found[0].el;
+  }
+
+  function isOnReportsPage() {
+    const activeTabText = getActiveNavTabText();
+    if (activeTabText && !/^Отч[её]ты$/i.test(activeTabText)) {
+      return false;
+    }
+    return hasReportsTableContent() || Boolean(findFormedReportsSubTab());
+  }
+
+  async function ensureReportsPage() {
+    await waitUntilNotLoading();
+    if (!isOnReportsPage()) {
+      const nav = findReportsNavTab();
+      if (!nav) {
+        throw new Error("Не найден пункт меню «Отчёты» в верхней навигации ПУОС.");
+      }
+      appendLog("Перехожу во вкладку «Отчёты»...", "info");
+      nav.el.scrollIntoView({ block: "nearest", inline: "center" });
+      nav.el.click();
+
+      let loaded = await waitFor(isOnReportsPage, 3500, 150);
+      if (!loaded && nav.container && nav.container !== nav.el) {
+        nav.container.click();
+        triggerMouseClick(nav.container);
+        loaded = await waitFor(isOnReportsPage, 12000, 180);
+      } else if (!loaded) {
+        triggerMouseClick(nav.el);
+        loaded = await waitFor(isOnReportsPage, 12000, 180);
+      }
+      if (!loaded) {
+        throw new Error("Раздел «Отчёты» не открылся за 15 секунд.");
+      }
+      await waitUntilNotLoading();
+      await sleep(250);
+    }
+
+    // Если открыт другой подраздел «Отчётов» (не «Сформированные отчёты») — переключаемся
+    if (!hasReportsTableContent()) {
+      const subTab = findFormedReportsSubTab();
+      if (subTab) {
+        subTab.click();
+        triggerMouseClick(subTab);
+        await waitFor(hasReportsTableContent, 10000, 150);
+        await waitUntilNotLoading();
+        await sleep(250);
+      }
+    }
+
+    if (!hasReportsTableContent()) {
+      throw new Error("Не удалось открыть таблицу «Сформированные отчёты».");
+    }
   }
 
   function getDomDepth(el) {
@@ -1243,6 +1340,479 @@
     };
   }
 
+  // ===========================================================================
+  // Сценарий: «Сформировать и распечатать отчёт» (Реестр ЭД → Отчёты → Сводная)
+  // ===========================================================================
+
+  function parseRuDateTimeMs(raw) {
+    const m = String(raw || "")
+      .trim()
+      .match(/(\d{2})\.(\d{2})\.(\d{4})[,\s]+(\d{1,2}):(\d{2})(?::(\d{2}))?/);
+    if (!m) return NaN;
+    return new Date(
+      parseInt(m[3], 10),
+      parseInt(m[2], 10) - 1,
+      parseInt(m[1], 10),
+      parseInt(m[4], 10),
+      parseInt(m[5], 10),
+      parseInt(m[6] || "0", 10)
+    ).getTime();
+  }
+
+  function findVisibleReportFieldsModal() {
+    const modals = document.querySelectorAll(".ant-modal-content, [role='dialog']");
+    for (const m of modals) {
+      if (isInExtensionUI(m) || !isVisible(m)) continue;
+      const txt = (m.textContent || "").replace(/\s+/g, " ");
+      if (/выбор\s+полей\s+для\s+отч[её]та/i.test(txt)) {
+        return m;
+      }
+      const btn = findButtonByText(m, /^Сформировать\s+отч[её]т$/i);
+      if (btn) return m;
+    }
+    return null;
+  }
+
+  async function requestEdReportFromRegistry() {
+    // Находим кнопку «Сформировать отчёт» на самой странице (не внутри модалки)
+    const buttons = document.querySelectorAll("button, [role='button']");
+    let triggerBtn = null;
+    for (const b of buttons) {
+      if (isInExtensionUI(b)) continue;
+      if (b.closest(".ant-modal-content, .ant-modal, [role='dialog']")) continue;
+      const txt = (b.textContent || "").replace(/\s+/g, " ").trim();
+      if (/^Сформировать\s+отч[её]т$/i.test(txt) && isVisible(b) && !b.disabled) {
+        triggerBtn = b;
+        break;
+      }
+    }
+
+    if (!triggerBtn) {
+      throw new Error("Не найдена кнопка «Сформировать отчёт» на странице «Реестр ЭД».");
+    }
+
+    appendLog("Нажимаю «Сформировать отчёт»...", "info");
+    triggerBtn.scrollIntoView({ block: "center" });
+    triggerBtn.click();
+
+    const modal = await waitFor(findVisibleReportFieldsModal, 7000, 140);
+    if (!modal) {
+      // На случай, если модалка не показалась и отчёт сразу ушёл в очередь
+      appendLog("Окно выбора полей не появилось — перехожу проверять раздел «Отчёты»...", "warn");
+      return Date.now();
+    }
+
+    await sleep(220);
+    const confirmBtn = findButtonByText(modal, /^Сформировать\s+отч[её]т$/i);
+    if (!confirmBtn) {
+      throw new Error("В окне «Выбор полей для отчета» не найдена кнопка «Сформировать отчет».");
+    }
+
+    const requestedAtMs = Date.now();
+    appendLog("Подтверждаю формирование отчёта (все выбранные поля сохранены)...", "info");
+    confirmBtn.click();
+
+    await waitFor(() => !findVisibleReportFieldsModal(), 12000, 160);
+    await waitUntilNotLoading();
+    await sleep(600);
+    return requestedAtMs;
+  }
+
+  function getReportsTableColumnMap() {
+    const ths = Array.from(document.querySelectorAll("thead th")).filter(
+      (th) => !isInExtensionUI(th)
+    );
+    const map = { id: 0, type: 1, requestedAt: 2, readyAt: 3, status: 4, actions: 5 };
+    ths.forEach((th, i) => {
+      const t = (th.textContent || "").replace(/\s+/g, " ").trim().toLowerCase();
+      if (/номер.*отч[её]та/.test(t)) map.id = i;
+      else if (/вид\s+отч[её]та/.test(t)) map.type = i;
+      else if (/запрошен/.test(t)) map.requestedAt = i;
+      else if (/готов/.test(t)) map.readyAt = i;
+      else if (/статус/.test(t)) map.status = i;
+      else if (/действия/.test(t)) map.actions = i;
+    });
+    return map;
+  }
+
+  function parseReportRows() {
+    const cols = getReportsTableColumnMap();
+    const rows = getVisibleTableRows();
+    const result = [];
+
+    for (const tr of rows) {
+      const tds = Array.from(tr.querySelectorAll("td"));
+      const getText = (idx) => (tds[idx] ? (tds[idx].textContent || "").replace(/\s+/g, " ").trim() : "");
+      const reportId = getText(cols.id);
+      const reportType = getText(cols.type);
+      const requestedText = getText(cols.requestedAt);
+      const status = getText(cols.status);
+      const actionRoot = tds[cols.actions] || tr;
+
+      // Ищем строго кнопку «Скачать» (и никогда не «Удалить»)
+      const downloadBtn = Array.from(actionRoot.querySelectorAll("button, a, [role='button']")).find(
+        (b) => {
+          const txt = (b.textContent || "").replace(/\s+/g, " ").trim();
+          return /^Скачать$/i.test(txt) && !/удалить/i.test(txt) && isVisible(b) && !b.disabled;
+        }
+      );
+
+      result.push({
+        row: tr,
+        reportId,
+        reportIdNum: parseInt(reportId, 10) || 0,
+        reportType,
+        requestedText,
+        requestedMs: parseRuDateTimeMs(requestedText),
+        status,
+        downloadBtn: downloadBtn || null,
+      });
+    }
+    return result;
+  }
+
+  async function waitForReadyEdReport(requestedAtMs) {
+    const maxWaitMs = 90000;
+    const startLoop = Date.now();
+    let lockedReportId = null;
+    let refreshClicks = 0;
+
+    while (Date.now() - startLoop < maxWaitMs) {
+      if (stopRequested) throw new Error("Остановлено пользователем");
+      await waitUntilNotLoading();
+
+      const allRows = parseReportRows();
+      const edRows = allRows.filter((r) =>
+        /отч[её]т\s+по\s+электронным\s+документам/i.test(r.reportType)
+      );
+
+      let target = null;
+      if (lockedReportId) {
+        target = edRows.find((r) => r.reportId === lockedReportId) || null;
+      }
+
+      if (!target && edRows.length > 0) {
+        // 1. Сначала ищем отчёт, запрошенный в момент нашего запуска (допуск ±2 мин на расхождение часов ПК)
+        const recent = edRows.filter(
+          (r) =>
+            !Number.isNaN(r.requestedMs) &&
+            r.requestedMs >= requestedAtMs - 120000 &&
+            r.requestedMs <= requestedAtMs + 600000
+        );
+        if (recent.length > 0) {
+          recent.sort((a, b) => b.reportIdNum - a.reportIdNum || b.requestedMs - a.requestedMs);
+          target = recent[0];
+        } else {
+          // 2. Если есть строка в процессе генерации — фиксируемся на ней
+          const pending = edRows.find((r) => !/^Готов$/i.test(r.status) && !/ошибк|отмен/i.test(r.status));
+          if (pending) {
+            target = pending;
+          } else if (refreshClicks >= 1 && Date.now() - startLoop >= 2500) {
+            // 3. Резерв при сильном расхождении часов ПК и сервера: берём самую верхнюю (свежую) строку
+            target = edRows[0];
+            appendLog(
+              `Внимание: время ПК отличается от сервера — выбран последний отчёт № ${target.reportId} (${target.requestedText}).`,
+              "warn"
+            );
+          }
+        }
+      }
+
+      if (target) {
+        lockedReportId = target.reportId;
+        if (/ошибк|отмен|error|fail/i.test(target.status)) {
+          throw new Error(`Отчёт № ${target.reportId} завершился со статусом «${target.status}».`);
+        }
+        if (/^Готов$/i.test(target.status) && target.downloadBtn) {
+          appendLog(
+            `Отчёт № ${target.reportId} готов (${target.requestedText}). Скачиваю файл...`,
+            "ok"
+          );
+          return target;
+        }
+        appendLog(
+          `Отчёт № ${target.reportId}: статус «${target.status || "в обработке"}», жду готовности...`,
+          "info"
+        );
+      } else {
+        appendLog("Ожидаю появления нового отчёта в списке...", "info");
+      }
+
+      await sleep(1800);
+      if (stopRequested) throw new Error("Остановлено пользователем");
+
+      const refreshBtn = findButtonByText(document, /^Обновить данные$/i);
+      if (refreshBtn && !refreshBtn.disabled) {
+        refreshBtn.click();
+        refreshClicks++;
+        await sleep(350);
+        await waitUntilNotLoading();
+        await sleep(300);
+      } else {
+        refreshClicks++;
+      }
+    }
+
+    throw new Error("Отчёт не перешёл в статус «Готов» за 90 секунд.");
+  }
+
+  function captureReportOnce(downloadBtn, timeoutMs = 25000) {
+    return new Promise((resolve, reject) => {
+      const token = `rep_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
+      let settled = false;
+      let timer = null;
+      let stopPoll = null;
+
+      const cleanup = () => {
+        if (timer) clearTimeout(timer);
+        if (stopPoll) clearInterval(stopPoll);
+        window.removeEventListener("message", onMessage);
+        window.postMessage(
+          { __puosCmd: true, type: "PUOS_CAPTURE_STOP", token },
+          window.location.origin
+        );
+      };
+
+      const finishOk = (payload) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        resolve(payload);
+      };
+
+      const finishErr = (err) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        reject(err instanceof Error ? err : new Error(String(err)));
+      };
+
+      const onMessage = (event) => {
+        if (event.source !== window || event.origin !== window.location.origin) return;
+        const data = event.data;
+        if (!data || !data.__puosHook || data.token !== token) return;
+
+        if (data.type === "PUOS_REPORT_CAPTURED" && data.buffer) {
+          const u8 =
+            data.buffer instanceof ArrayBuffer
+              ? new Uint8Array(data.buffer)
+              : new Uint8Array(data.buffer.buffer || data.buffer);
+          finishOk({
+            bytes: u8,
+            filename: data.filename || "",
+            mimeType: data.mimeType || "",
+          });
+        } else if (data.type === "PUOS_REPORT_ERROR") {
+          finishErr(new Error(data.error || "Ошибка перехвата файла отчёта"));
+        }
+      };
+
+      window.addEventListener("message", onMessage);
+
+      window.postMessage(
+        { __puosCmd: true, type: "PUOS_CAPTURE_START", kind: "report", token },
+        window.location.origin
+      );
+
+      stopPoll = setInterval(() => {
+        if (stopRequested) {
+          finishErr(new Error("Остановлено пользователем"));
+        }
+      }, 150);
+
+      timer = setTimeout(() => {
+        finishErr(new Error("Таймаут скачивания отчёта (25 сек.)"));
+      }, timeoutMs);
+
+      setTimeout(() => {
+        if (settled) return;
+        try {
+          downloadBtn.scrollIntoView({ block: "center" });
+          downloadBtn.click();
+        } catch (err) {
+          finishErr(err);
+        }
+      }, 45);
+    });
+  }
+
+  async function downloadReportFromRow(target) {
+    const btn = target.downloadBtn;
+    // Если кнопка сама является <a href="/api/..."> — забираем файл напрямую по fetch
+    const anchor = btn.tagName === "A" ? btn : btn.closest("a");
+    const rawHref = anchor ? (anchor.getAttribute("href") || "").trim() : "";
+    if (rawHref && rawHref !== "#" && !rawHref.startsWith("javascript:")) {
+      try {
+        const absUrl = new URL(rawHref, window.location.origin).href;
+        const resp = await fetch(absUrl, { credentials: "include" });
+        if (resp.ok) {
+          const buf = await resp.arrayBuffer();
+          const u8 = new Uint8Array(buf);
+          if (u8.byteLength > 32) {
+            return {
+              bytes: u8,
+              filename: (anchor.getAttribute("download") || "").trim(),
+              mimeType: resp.headers.get("content-type") || "",
+            };
+          }
+        }
+      } catch (_) {}
+    }
+
+    // Стандартный путь: клик по «Скачать» с перехватом Blob / fetch / a.click через page_hook.js
+    let lastErr = null;
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      if (stopRequested) throw new Error("Остановлено пользователем");
+      try {
+        const res = await captureReportOnce(btn, 25000);
+        if (!res || !res.bytes || res.bytes.byteLength < 32) {
+          throw new Error("Получен пустой файл отчёта.");
+        }
+        return res;
+      } catch (err) {
+        lastErr = err;
+        if (stopRequested) throw err;
+        if (attempt === 1) {
+          appendLog(`[ПОВТОР] Скачивание отчёта: ${err.message} — пробую ещё раз...`, "warn");
+          await sleep(800);
+        }
+      }
+    }
+    throw lastErr || new Error("Не удалось скачать файл отчёта.");
+  }
+
+  function sendReportToPreviewTab(bytes, meta, autoPrint) {
+    return new Promise((resolve, reject) => {
+      if (typeof chrome === "undefined" || !chrome.runtime || !chrome.runtime.connect) {
+        reject(new Error("Нет связи с background.js расширения."));
+        return;
+      }
+
+      const port = chrome.runtime.connect({ name: "PUOS_REPORT_UPLOAD" });
+      let done = false;
+
+      port.onMessage.addListener((resp) => {
+        if (done) return;
+        done = true;
+        try {
+          port.disconnect();
+        } catch (_) {}
+        if (resp && resp.ok) {
+          resolve(resp);
+        } else {
+          reject(new Error((resp && resp.error) || "Не удалось открыть страницу отчёта."));
+        }
+      });
+
+      port.onDisconnect.addListener(() => {
+        if (!done) {
+          done = true;
+          const errMsg =
+            chrome.runtime.lastError ? chrome.runtime.lastError.message : "Канал передачи отчёта закрыт";
+          reject(new Error(errMsg));
+        }
+      });
+
+      port.postMessage({ type: "INIT", meta });
+
+      const CHUNK_SIZE = 1500 * 1024;
+      for (let offset = 0; offset < bytes.length; offset += CHUNK_SIZE) {
+        const slice = bytes.subarray(offset, Math.min(offset + CHUNK_SIZE, bytes.length));
+        port.postMessage({
+          type: "CHUNK",
+          data: uint8ToBase64(slice),
+        });
+      }
+
+      port.postMessage({
+        type: "COMMIT",
+        autoPrint: Boolean(autoPrint),
+      });
+    });
+  }
+
+  async function runCreateAndPrintReport() {
+    if (isRunning) return;
+    let opts;
+    try {
+      opts = readFormOptions();
+    } catch (err) {
+      openLogPanel();
+      appendLog(`[ОШИБКА] ${err.message}`, "err");
+      return;
+    }
+
+    isRunning = true;
+    stopRequested = false;
+    clearLog();
+    openLogPanel();
+    updateProgressUI(0, 4, 0, 0, 0);
+    setControlsRunningState(true);
+
+    try {
+      appendLog(`Старт формирования отчёта: ${opts.periodLabel}`, "info");
+
+      // Шаг 1: Переходим в «Реестр ЭД» и выставляем период
+      const filterRes = await applyPeriodFilter(
+        opts.startDate,
+        opts.startTime,
+        opts.endDate,
+        opts.endTime
+      );
+      if (filterRes.total === 0 || filterRes.visibleRows === 0) {
+        appendLog("За выбранный период электронных документов не найдено — отчёт пуст.", "warn");
+        updateProgressUI(0, 0, 0, 1, 0);
+        return;
+      }
+      updateProgressUI(1, 4, 1, 0, 0);
+
+      // Шаг 2: Нажимаем «Сформировать отчёт» и подтверждаем окно выбора полей
+      const requestedAtMs = await requestEdReportFromRegistry();
+      updateProgressUI(2, 4, 2, 0, 0);
+
+      // Шаг 3: Открываем «Отчёты» и ждём готовности сформированного отчёта
+      await ensureReportsPage();
+      const readyReport = await waitForReadyEdReport(requestedAtMs);
+      updateProgressUI(3, 4, 3, 0, 0);
+
+      // Шаг 4: Скачиваем .xlsx и открываем оформленный сводный отчёт на печать
+      const fileRes = await downloadReportFromRow(readyReport);
+      appendLog(
+        `Файл отчёта загружен (${formatSize(fileRes.bytes.byteLength)}). Формирую сводную таблицу...`,
+        "ok"
+      );
+      updateProgressUI(4, 4, 4, 0, 0);
+
+      const fallbackName = `ПУОС_Отчет_${opts.startDate}_${opts.startTime.slice(0, 5).replace(":", "-")}_${opts.endDate}_${opts.endTime.slice(0, 5).replace(":", "-")}.xlsx`;
+      const shouldAutoPrint = opts.autoPrint && !opts.testMode;
+
+      await sendReportToPreviewTab(
+        fileRes.bytes,
+        {
+          filename: fileRes.filename || fallbackName,
+          mimeType: fileRes.mimeType || "",
+          periodLabel: opts.periodLabel,
+          reportId: readyReport.reportId,
+        },
+        shouldAutoPrint
+      );
+
+      appendLog(
+        shouldAutoPrint
+          ? "Открыт сводный отчёт и окно печати!"
+          : "Открыт предпросмотр сводного отчёта (без автопечати).",
+        "ok"
+      );
+    } catch (err) {
+      appendLog(`[ОШИБКА] ${err.message || err}`, "err");
+      updateProgressUI(0, 0, 0, 0, 1);
+    } finally {
+      isRunning = false;
+      stopRequested = false;
+      setControlsRunningState(false);
+    }
+  }
+
   async function runFilterOnly() {
     if (isRunning) return;
     let opts;
@@ -1548,6 +2118,7 @@
     const secSettings = document.getElementById("puos-sec-settings");
     const verBtn = document.getElementById("puos-ver-btn");
     const footerRowStart = document.getElementById("puos-footer-row-start");
+    const footerRowReport = document.getElementById("puos-footer-row-report");
     const filterOnlyBtn = document.getElementById("puos-filter-only-btn");
     const backMainBtn = document.getElementById("puos-btn-back-main");
 
@@ -1555,6 +2126,7 @@
     if (secSettings) secSettings.classList.toggle("puos-p-section-hidden", view !== "settings");
     if (verBtn) verBtn.classList.toggle("active", view === "settings");
     if (footerRowStart) footerRowStart.classList.toggle("hidden", view !== "main");
+    if (footerRowReport) footerRowReport.classList.toggle("hidden", view !== "main");
     if (filterOnlyBtn) filterOnlyBtn.style.display = view === "main" ? "" : "none";
     if (backMainBtn) backMainBtn.style.display = view === "settings" ? "" : "none";
   }
@@ -1573,6 +2145,7 @@
 
   function setControlsRunningState(running) {
     const startBtn = document.getElementById("puos-start-btn");
+    const reportBtn = document.getElementById("puos-report-btn");
     const filterOnlyBtn = document.getElementById("puos-filter-only-btn");
     const inputs = document.querySelectorAll(
       "#puos-sec-main input, #puos-sec-main button.puos-quick-btn, #puos-sec-main button.puos-p-seg-btn"
@@ -1584,6 +2157,7 @@
     if (!running) {
       syncPeriodInputsLock();
     }
+    if (reportBtn) reportBtn.disabled = running;
     if (filterOnlyBtn) filterOnlyBtn.disabled = running;
 
     if (startBtn) {
@@ -1930,9 +2504,8 @@
             <summary>Как работает расширение</summary>
             <ol class="puos-p-guide-steps">
               <li>Выберите дату (<b>Сегодня</b>, <b>Вчера</b> или <b>Свой</b>) и смену (<b>День 07–19</b> или <b>Ночь 19–07</b>).</li>
-              <li>Нажмите <b>«Собрать и распечатать ЭД»</b> — расширение само откроет <b>«Реестр ЭД»</b> и выставит фильтр.</li>
-              <li>Пройдёт по всем страницам, заберёт PDF каждого документа без лишних вкладок и склеит их в <b>один PDF</b>.</li>
-              <li>Откроется предпросмотр и одно окно печати для всего пакета.</li>
+              <li><b>«Собрать и распечатать ЭД»</b> — откроет «Реестр ЭД», выставит фильтр, соберёт все PDF и склеит их в <b>один PDF</b> на печать.</li>
+              <li><b>«Сформировать и распечатать отчёт»</b> — закажет отчёт по периоду, скачает его из «Отчётов», соберёт <b>сводную таблицу</b> и откроет на печать.</li>
             </ol>
           </details>
 
@@ -1984,6 +2557,17 @@
         <div class="puos-p-footer-row" id="puos-footer-row-start">
           <button class="puos-p-btn puos-p-btn-blue" id="puos-start-btn" type="button" style="flex:1;">
             Собрать и распечатать ЭД
+          </button>
+        </div>
+        <div class="puos-p-footer-row" id="puos-footer-row-report">
+          <button class="puos-p-btn puos-p-btn-navy" id="puos-report-btn" type="button" style="flex:1; padding:7px 10px; font-size:12.5px;">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+              <polyline points="14 2 14 8 20 8"></polyline>
+              <line x1="8" y1="13" x2="16" y2="13"></line>
+              <line x1="8" y1="17" x2="16" y2="17"></line>
+            </svg>
+            <span>Сформировать и распечатать отчёт</span>
           </button>
         </div>
         <div class="puos-p-footer-row">
@@ -2172,6 +2756,12 @@
         return;
       }
       runCollectAndPrint();
+    });
+
+    // Кнопка «Сформировать и распечатать отчёт»
+    document.getElementById("puos-report-btn").addEventListener("click", () => {
+      if (isRunning) return;
+      runCreateAndPrintReport();
     });
 
     // Кнопка «Только применить фильтр»

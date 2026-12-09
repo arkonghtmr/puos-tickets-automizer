@@ -117,12 +117,13 @@ function base64ToUint8Array(b64) {
 }
 
 // ----------------------------------------------------------------------------
-// Порт передачи большого объединённого PDF по чанкам из content.js
+// Порт передачи объединённого PDF или файла отчёта (.xlsx) по чанкам из content.js
 // ----------------------------------------------------------------------------
 
 chrome.runtime.onConnect.addListener((port) => {
-  if (port.name !== "PUOS_PDF_UPLOAD") return;
+  if (port.name !== "PUOS_PDF_UPLOAD" && port.name !== "PUOS_REPORT_UPLOAD") return;
 
+  const isReport = port.name === "PUOS_REPORT_UPLOAD";
   let meta = null;
   const chunks = [];
 
@@ -142,23 +143,31 @@ chrome.runtime.onConnect.addListener((port) => {
       }
 
       if (msg.type === "COMMIT") {
-        const blob = new Blob(chunks, { type: "application/pdf" });
-        const id = `pdf_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+        const mimeType = isReport
+          ? (meta && meta.mimeType) ||
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+          : "application/pdf";
+        const blob = new Blob(chunks, { type: mimeType });
+        const prefix = isReport ? "rep" : "pdf";
+        const id = `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
 
         await saveMergedPdfToDb({
           id,
+          kind: isReport ? "report" : "pdf",
           createdAt: Date.now(),
           blob,
-          filename: (meta && meta.filename) || "ПУОС_ЭД.pdf",
+          filename: (meta && meta.filename) || (isReport ? "ПУОС_Отчет.xlsx" : "ПУОС_ЭД.pdf"),
           periodLabel: (meta && meta.periodLabel) || "",
+          reportId: (meta && meta.reportId) || "",
           docCount: (meta && meta.docCount) || 0,
           pageCount: (meta && meta.pageCount) || 0,
           failedDocs: (meta && meta.failedDocs) || [],
         });
 
         const autoPrint = msg.autoPrint !== false;
+        const page = isReport ? "report.html" : "print.html";
         const url = chrome.runtime.getURL(
-          `print.html?id=${encodeURIComponent(id)}${autoPrint ? "&autoprint=1" : ""}`
+          `${page}?id=${encodeURIComponent(id)}${autoPrint ? "&autoprint=1" : ""}`
         );
 
         await chrome.tabs.create({ url, active: true });

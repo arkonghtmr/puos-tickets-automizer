@@ -83,12 +83,31 @@
     }
   });
 
+  function deletePdfRecord(id) {
+    if (!id) return;
+    try {
+      const req = indexedDB.open(DB_NAME, DB_VERSION);
+      req.onsuccess = () => {
+        const db = req.result;
+        try {
+          const tx = db.transaction(STORE_NAME, "readwrite");
+          tx.objectStore(STORE_NAME).delete(id);
+          tx.oncomplete = () => db.close();
+          tx.onerror = () => db.close();
+        } catch (_) {
+          db.close();
+        }
+      };
+    } catch (_) {}
+  }
+
   window.addEventListener("beforeunload", () => {
     if (currentBlobUrl) {
       try {
         URL.revokeObjectURL(currentBlobUrl);
       } catch (_) {}
     }
+    deletePdfRecord(jobId);
   });
 
   async function init() {
