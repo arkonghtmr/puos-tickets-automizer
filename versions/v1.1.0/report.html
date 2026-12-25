@@ -1,0 +1,354 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <title>ПУОС — Сводный отчёт по ЭД</title>
+  <style>
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      min-height: 100%;
+      background: #edf2f8;
+      color: #000000;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+    }
+
+    /* Верхняя панель управления (скрывается при печати) */
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 100;
+      background: #003c8f;
+      color: #ffffff;
+      min-height: 54px;
+      padding: 8px 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      box-shadow: 0 2px 8px rgba(0, 32, 80, 0.25);
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+    .badge {
+      background: #1890ff;
+      color: #fff;
+      font-size: 11px;
+      font-weight: 700;
+      padding: 3px 7px;
+      border-radius: 3px;
+      letter-spacing: 0.4px;
+      flex-shrink: 0;
+    }
+    .meta {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      min-width: 0;
+    }
+    .title {
+      font-size: 14px;
+      font-weight: 600;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .sub {
+      font-size: 12px;
+      color: #c6e2ff;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+    .btn {
+      border: none;
+      border-radius: 4px;
+      height: 34px;
+      padding: 0 13px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      transition: background 0.14s ease, opacity 0.14s ease;
+    }
+    .btn:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+    .btn-primary {
+      background: #1890ff;
+      color: #fff;
+    }
+    .btn-primary:hover:not(:disabled) {
+      background: #40a9ff;
+    }
+    .btn-secondary {
+      background: rgba(255, 255, 255, 0.14);
+      color: #fff;
+      border: 1px solid rgba(255, 255, 255, 0.28);
+    }
+    .btn-secondary:hover:not(:disabled) {
+      background: rgba(255, 255, 255, 0.24);
+    }
+
+    /* Лист A4 предпросмотра на экране */
+    .canvas {
+      padding: 24px 16px 40px;
+      display: flex;
+      justify-content: center;
+    }
+    .sheet {
+      width: 210mm;
+      min-height: 297mm;
+      background: #ffffff;
+      padding: 14mm 14mm 14mm 14mm;
+      box-shadow: 0 4px 20px rgba(0, 32, 80, 0.14);
+      border-radius: 2px;
+    }
+
+    .state-msg {
+      padding: 40px 20px;
+      text-align: center;
+      font-size: 14px;
+      color: #374151;
+    }
+    .state-err {
+      color: #cf1322;
+      font-weight: 600;
+    }
+
+    /* ==================== Сводная таблица (точная стилизация Excel) ==================== */
+    table.pivot-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-family: Calibri, Arial, "Segoe UI", sans-serif;
+      font-size: 10.5pt;
+      line-height: 1.28;
+      color: #000000;
+      -webkit-print-color-adjust: exact;
+      print-color-adjust: exact;
+    }
+
+    table.pivot-table thead tr.header-row {
+      background-color: #ddebf7 !important;
+      border-bottom: 1px solid #9bc2e6;
+    }
+    table.pivot-table thead th {
+      font-weight: 700;
+      padding: 6px 6px 5px 6px;
+      color: #000000;
+      border: none;
+    }
+    table.pivot-table thead th.col-label {
+      text-align: center;
+      vertical-align: middle;
+      width: 34%;
+    }
+    table.pivot-table thead th.col-ed {
+      text-align: left;
+      vertical-align: bottom;
+      width: 40%;
+      padding-left: 8px;
+    }
+    table.pivot-table thead th.col-cnt {
+      text-align: right;
+      vertical-align: bottom;
+      width: 14%;
+      padding-right: 6px;
+    }
+    table.pivot-table thead th.col-vol {
+      text-align: right;
+      vertical-align: bottom;
+      width: 12%;
+      padding-right: 6px;
+    }
+
+    table.pivot-table tbody tr {
+      page-break-inside: avoid;
+      break-inside: avoid;
+    }
+    table.pivot-table tbody tr:nth-child(odd) {
+      background-color: #d9d9d9 !important;
+    }
+    table.pivot-table tbody tr:nth-child(even) {
+      background-color: #ffffff !important;
+    }
+
+    table.pivot-table tbody td {
+      padding: 2.5px 6px;
+      vertical-align: middle;
+      border: none;
+    }
+
+    /* Уровни иерархии в столбце «Названия строк» */
+    table.pivot-table tr.lvl-1 td.col-label {
+      padding-left: 6px;
+      font-weight: 700;
+    }
+    table.pivot-table tr.lvl-2 td.col-label {
+      padding-left: 18px;
+      font-weight: 700;
+    }
+    table.pivot-table tr.lvl-3 td.col-label {
+      padding-left: 30px;
+      font-weight: 400;
+    }
+    table.pivot-table tr.lvl-4 td.col-label {
+      padding-left: 42px;
+      font-weight: 700;
+    }
+    table.pivot-table tr.lvl-5 td.col-label {
+      padding-left: 54px;
+      font-weight: 400;
+    }
+
+    table.pivot-table tr.is-group td.col-cnt,
+    table.pivot-table tr.is-group td.col-vol {
+      font-weight: 700;
+    }
+
+    table.pivot-table td.col-ed {
+      padding-left: 8px;
+      white-space: nowrap;
+    }
+    .ed-cell {
+      display: inline-flex;
+      align-items: baseline;
+      gap: 14px;
+    }
+    .ed-num {
+      display: inline-block;
+      min-width: 145px;
+    }
+    .ed-dt {
+      display: inline-block;
+      font-variant-numeric: tabular-nums;
+    }
+
+    table.pivot-table td.col-cnt,
+    table.pivot-table td.col-vol {
+      text-align: right;
+      white-space: nowrap;
+      font-variant-numeric: tabular-nums;
+      padding-right: 6px;
+    }
+
+    /* Строка «Общий итог» */
+    table.pivot-table tfoot tr.total-row {
+      background-color: #ddebf7 !important;
+      border-top: 1px solid #9bc2e6;
+    }
+    table.pivot-table tfoot tr.total-row td {
+      font-weight: 700;
+      padding: 4px 6px;
+      border: none;
+    }
+    table.pivot-table tfoot tr.total-row td.col-label {
+      padding-left: 6px;
+    }
+
+    /* Прозрачные отступы для печати (вместо @page margin, чтобы убрать колонтитулы браузера) */
+    table.pivot-table tr.print-spacer-row {
+      display: none;
+      background: transparent !important;
+      border: none !important;
+    }
+    table.pivot-table tr.print-spacer-row td {
+      height: 12mm;
+      padding: 0 !important;
+      border: none !important;
+      background: transparent !important;
+    }
+
+    /* ==================== Печать на A4 (без колонтитулов браузера) ==================== */
+    @page {
+      size: A4 portrait;
+      margin: 0;
+    }
+    @media print {
+      html, body {
+        background: #ffffff !important;
+        margin: 0 !important;
+        padding: 0 !important;
+      }
+      .no-print {
+        display: none !important;
+      }
+      .canvas {
+        padding: 0 !important;
+        display: block !important;
+      }
+      .sheet {
+        width: auto !important;
+        min-height: 0 !important;
+        padding: 0 12mm !important;
+        margin: 0 !important;
+        box-shadow: none !important;
+        border-radius: 0 !important;
+      }
+      table.pivot-table {
+        font-size: 10pt;
+      }
+      table.pivot-table thead {
+        display: table-header-group;
+      }
+      table.pivot-table tfoot {
+        display: table-row-group;
+      }
+      table.pivot-table tr.print-spacer-row {
+        display: table-row !important;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="topbar no-print">
+    <div class="brand">
+      <span class="badge">ПУОС</span>
+      <div class="meta">
+        <div class="title" id="rep-title">Формирование сводного отчёта...</div>
+        <div class="sub" id="rep-sub">Обработка скачанного файла Excel</div>
+      </div>
+    </div>
+    <div class="actions">
+      <button class="btn btn-primary" id="btn-print" type="button" disabled>
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+          <polyline points="6 9 6 2 18 2 18 9"></polyline>
+          <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path>
+          <rect x="6" y="14" width="12" height="8"></rect>
+        </svg>
+        <span>Печать</span>
+      </button>
+      <button class="btn btn-secondary" id="btn-dl-pivot" type="button" disabled title="Скачать готовый сводный отчёт в Excel">
+        <span>Скачать сводный .xlsx</span>
+      </button>
+      <button class="btn btn-secondary" id="btn-dl-raw" type="button" disabled title="Скачать исходный файл отчёта ПУОС">
+        <span>Исходный .xlsx</span>
+      </button>
+    </div>
+  </div>
+
+  <div class="canvas">
+    <div class="sheet" id="report-sheet">
+      <div class="state-msg" id="state-msg">Загрузка и обработка отчёта...</div>
+    </div>
+  </div>
+
+  <script src="lib/xlsx.mini.min.js"></script>
+  <script src="report.js"></script>
+</body>
+</html>

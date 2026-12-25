@@ -306,6 +306,7 @@
       if (!data.token || data.token === activeToken) {
         activeToken = null;
         activeKind = "pdf";
+        blobRegistry.clear();
       }
     }
   });

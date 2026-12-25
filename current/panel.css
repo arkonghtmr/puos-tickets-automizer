@@ -380,26 +380,6 @@ html.puos-sidebar-open body {
   flex-shrink: 0;
 }
 
-/* Плашка готового объединённого PDF */
-.puos-ready-card {
-  display: none;
-  background: #f0f9eb;
-  border: 1px solid #b7eb8f;
-  border-radius: 5px;
-  padding: 9px 10px;
-  flex-direction: column;
-  gap: 7px;
-}
-.puos-ready-card.visible {
-  display: flex;
-}
-.puos-ready-title {
-  font-size: 12px;
-  font-weight: 700;
-  color: #237804;
-  line-height: 1.35;
-}
-
 /* Компактная сворачиваемая памятка (как в ЕТС) */
 .puos-p-guide {
   background: #f6f8fb;

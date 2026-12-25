@@ -6,6 +6,7 @@
   const params = new URLSearchParams(window.location.search);
   const jobId = params.get("id");
   const autoPrint = params.get("autoprint") === "1";
+  const autoDownload = params.get("autodownload") === "1";
 
   const titleEl = document.getElementById("doc-title");
   const subEl = document.getElementById("doc-sub");
@@ -120,7 +121,7 @@
 
     try {
       const rec = await loadPdfRecord(jobId);
-      if (!rec || !rec.blob) {
+      if (!rec || (!rec.blob && (!Array.isArray(rec.pdfItems) || rec.pdfItems.length === 0))) {
         stateTextEl.innerHTML =
           '<span class="err-text">Объединённый PDF не найден или устарел.</span>';
         titleEl.textContent = "Документ не найден";
@@ -129,24 +130,62 @@
       }
 
       currentFilename = rec.filename || "ПУОС_ЭД.pdf";
-      currentBlobUrl = URL.createObjectURL(rec.blob);
+      let finalBlob = rec.blob || null;
+      let docCount = rec.docCount || 0;
+      let pageCount = rec.pageCount || docCount;
+      const failedDocs = Array.isArray(rec.failedDocs) ? rec.failedDocs.slice() : [];
 
-      const docCount = rec.docCount || 0;
-      const pageCount = rec.pageCount || docCount;
-      const sizeStr = formatSize(rec.blob.size || 0);
+      // Склейка PDF выполняется прямо здесь (pdf-lib не грузится на вкладке puos.mos.ru!)
+      if (!finalBlob && Array.isArray(rec.pdfItems) && rec.pdfItems.length > 0) {
+        if (!window.PDFLib || !window.PDFLib.PDFDocument) {
+          throw new Error("Библиотека pdf-lib не загружена.");
+        }
+        stateTextEl.textContent = `Склейка ${rec.pdfItems.length} PDF-документов...`;
+        const mergedDoc = await window.PDFLib.PDFDocument.create();
+        let mergedCount = 0;
+        let totalPages = 0;
+        for (const item of rec.pdfItems) {
+          try {
+            const bytes = new Uint8Array(await item.blob.arrayBuffer());
+            const srcDoc = await window.PDFLib.PDFDocument.load(bytes, { ignoreEncryption: true });
+            const copiedPages = await mergedDoc.copyPages(srcDoc, srcDoc.getPageIndices());
+            copiedPages.forEach((p) => mergedDoc.addPage(p));
+            totalPages += copiedPages.length;
+            mergedCount++;
+          } catch (_) {
+            if (item.edNumber) failedDocs.push(item.edNumber);
+          }
+        }
+        if (mergedCount === 0) {
+          throw new Error("Не удалось объединить ни один PDF-документ.");
+        }
+        const mergedBytes = await mergedDoc.save();
+        finalBlob = new Blob([mergedBytes], { type: "application/pdf" });
+        docCount = mergedCount;
+        pageCount = totalPages;
+      }
 
-      document.title = `ПУОС — Печать (${docCount} ЭД)`;
+      currentBlobUrl = URL.createObjectURL(finalBlob);
+      const sizeStr = formatSize(finalBlob.size || 0);
+
+      document.title = `ПУОС — ЭД (${docCount} док.)`;
       titleEl.textContent = `Объединённый PDF: ${docCount} ЭД · ${pageCount} стр. (${sizeStr})`;
       subEl.textContent = rec.periodLabel ? `Период: ${rec.periodLabel}` : currentFilename;
 
-      if (Array.isArray(rec.failedDocs) && rec.failedDocs.length > 0) {
-        warnBar.textContent = `Внимание: не удалось загрузить ${rec.failedDocs.length} ЭД (${rec.failedDocs.join(", ")}). Остальные документы включены в общий PDF.`;
+      if (failedDocs.length > 0) {
+        warnBar.textContent = `Внимание: не удалось загрузить ${failedDocs.length} ЭД (${failedDocs.join(", ")}). Остальные документы включены в общий PDF.`;
         warnBar.classList.add("visible");
       }
 
       btnPrint.disabled = false;
       btnDownload.disabled = false;
       btnRaw.disabled = false;
+
+      if (autoDownload) {
+        setTimeout(() => {
+          triggerDownload();
+        }, 250);
+      }
 
       let printedOnce = false;
       pdfFrame.addEventListener("load", () => {

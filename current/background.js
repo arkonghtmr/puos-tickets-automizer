@@ -194,6 +194,7 @@ chrome.runtime.onConnect.addListener((port) => {
   const isReport = port.name === "PUOS_REPORT_UPLOAD";
   let meta = null;
   const chunks = [];
+  const pdfItems = [];
 
   port.onMessage.addListener(async (msg) => {
     try {
@@ -202,6 +203,7 @@ chrome.runtime.onConnect.addListener((port) => {
       if (msg.type === "INIT") {
         meta = msg.meta || {};
         chunks.length = 0;
+        pdfItems.length = 0;
         return;
       }
 
@@ -210,12 +212,20 @@ chrome.runtime.onConnect.addListener((port) => {
         return;
       }
 
+      if (msg.type === "PDF_ITEM" && typeof msg.data === "string") {
+        pdfItems.push({
+          edNumber: String(msg.edNumber || ""),
+          blob: new Blob([base64ToUint8Array(msg.data)], { type: "application/pdf" }),
+        });
+        return;
+      }
+
       if (msg.type === "COMMIT") {
         const mimeType = isReport
           ? (meta && meta.mimeType) ||
             "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
           : "application/pdf";
-        const blob = new Blob(chunks, { type: mimeType });
+        const blob = chunks.length > 0 ? new Blob(chunks, { type: mimeType }) : null;
         const prefix = isReport ? "rep" : "pdf";
         const id = `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
 
@@ -224,19 +234,25 @@ chrome.runtime.onConnect.addListener((port) => {
           kind: isReport ? "report" : "pdf",
           createdAt: Date.now(),
           blob,
+          pdfItems: !isReport && pdfItems.length > 0 ? pdfItems : null,
           filename: (meta && meta.filename) || (isReport ? "ПУОС_Отчет.xlsx" : "ПУОС_ЭД.pdf"),
           periodLabel: (meta && meta.periodLabel) || "",
           reportId: (meta && meta.reportId) || "",
-          docCount: (meta && meta.docCount) || 0,
+          docCount: (meta && meta.docCount) || pdfItems.length || 0,
           pageCount: (meta && meta.pageCount) || 0,
           failedDocs: (meta && meta.failedDocs) || [],
         });
 
-        const autoPrint = msg.autoPrint !== false;
+        chunks.length = 0;
+        pdfItems.length = 0;
+
+        const autoPrint = msg.autoPrint === true;
+        const autoDownload = msg.autoDownload === true;
         const page = isReport ? "report.html" : "print.html";
-        const url = chrome.runtime.getURL(
-          `${page}?id=${encodeURIComponent(id)}${autoPrint ? "&autoprint=1" : ""}`
-        );
+        const qs = new URLSearchParams({ id });
+        if (autoPrint) qs.set("autoprint", "1");
+        if (autoDownload) qs.set("autodownload", "1");
+        const url = chrome.runtime.getURL(`${page}?${qs.toString()}`);
 
         const createdTab = await chrome.tabs.create({ url, active: true });
         if (createdTab && createdTab.id) {

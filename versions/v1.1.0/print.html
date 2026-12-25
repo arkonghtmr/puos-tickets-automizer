@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <title>ПУОС — Печать электронных документов</title>
+  <style>
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #f0f4f9;
+      color: #1f2937;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+      display: flex;
+      flex-direction: column;
+    }
+    .topbar {
+      background: #003c8f;
+      color: #ffffff;
+      min-height: 54px;
+      padding: 8px 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-shrink: 0;
+      box-shadow: 0 2px 8px rgba(0, 32, 80, 0.25);
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+    .badge {
+      background: #1890ff;
+      color: #fff;
+      font-size: 11px;
+      font-weight: 700;
+      padding: 3px 7px;
+      border-radius: 3px;
+      letter-spacing: 0.4px;
+      flex-shrink: 0;
+    }
+    .meta {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      min-width: 0;
+    }
+    .title {
+      font-size: 14px;
+      font-weight: 600;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .sub {
+      font-size: 12px;
+      color: #c6e2ff;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+    .btn {
+      border: none;
+      border-radius: 4px;
+      height: 34px;
+      padding: 0 14px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      transition: background 0.14s ease, opacity 0.14s ease;
+    }
+    .btn:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+    .btn-primary {
+      background: #1890ff;
+      color: #fff;
+    }
+    .btn-primary:hover:not(:disabled) {
+      background: #40a9ff;
+    }
+    .btn-secondary {
+      background: rgba(255, 255, 255, 0.14);
+      color: #fff;
+      border: 1px solid rgba(255, 255, 255, 0.28);
+    }
+    .btn-secondary:hover:not(:disabled) {
+      background: rgba(255, 255, 255, 0.24);
+    }
+    .warn-bar {
+      display: none;
+      background: #fff7e6;
+      border-bottom: 1px solid #ffd591;
+      color: #ad4e00;
+      padding: 7px 16px;
+      font-size: 12.5px;
+      line-height: 1.4;
+      flex-shrink: 0;
+    }
+    .warn-bar.visible {
+      display: block;
+    }
+    .viewer-wrap {
+      flex: 1;
+      position: relative;
+      background: #525659;
+      overflow: hidden;
+    }
+    #pdf-frame {
+      width: 100%;
+      height: 100%;
+      border: none;
+      display: block;
+    }
+    .state-overlay {
+      position: absolute;
+      inset: 0;
+      background: #f0f4f9;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      font-size: 14px;
+      color: #374151;
+      padding: 24px;
+      text-align: center;
+    }
+    .state-overlay.hidden {
+      display: none;
+    }
+    .err-text {
+      color: #cf1322;
+      font-weight: 600;
+    }
+    @media print {
+      .topbar, .warn-bar, .state-overlay { display: none !important; }
+      .viewer-wrap { position: fixed; inset: 0; }
+    }
+  </style>
+</head>
+<body>
+  <div class="topbar">
+    <div class="brand">
+      <span class="badge">ПУОС</span>
+      <div class="meta">
+        <div class="title" id="doc-title">Подготовка объединённого PDF...</div>
+        <div class="sub" id="doc-sub">Загрузка документа из памяти расширения</div>
+      </div>
+    </div>
+    <div class="actions">
+      <button class="btn btn-primary" id="btn-print" type="button" disabled>
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+          <polyline points="6 9 6 2 18 2 18 9"></polyline>
+          <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path>
+          <rect x="6" y="14" width="12" height="8"></rect>
+        </svg>
+        <span>Печать</span>
+      </button>
+      <button class="btn btn-secondary" id="btn-download" type="button" disabled>
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+          <polyline points="7 10 12 15 17 10"></polyline>
+          <line x1="12" y1="15" x2="12" y2="3"></line>
+        </svg>
+        <span>Скачать PDF</span>
+      </button>
+      <button class="btn btn-secondary" id="btn-raw" type="button" disabled title="Открыть PDF напрямую в просмотрщике браузера">
+        Открыть отдельно
+      </button>
+    </div>
+  </div>
+
+  <div class="warn-bar" id="warn-bar"></div>
+
+  <div class="viewer-wrap">
+    <iframe id="pdf-frame" title="Объединённый PDF электронных документов"></iframe>
+    <div class="state-overlay" id="state-overlay">
+      <div id="state-text">Загрузка объединённого PDF...</div>
+    </div>
+  </div>
+
+  <script src="lib/pdf-lib.min.js"></script>
+  <script src="print.js"></script>
+</body>
+</html>

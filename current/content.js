@@ -9,7 +9,7 @@
   const CURRENT_VERSION =
     typeof chrome !== "undefined" && chrome.runtime && chrome.runtime.getManifest
       ? chrome.runtime.getManifest().version
-      : "1.0.1";
+      : "1.1.0";
 
   let isRunning = false;
   let stopRequested = false;
@@ -23,7 +23,6 @@
   let updateBannerDismissed = false;
   let latestRemoteVersion = "";
   let logLines = [];
-  let lastMergedResult = null;
   let notifyAudioCtx = null;
   let ghConfigCache = {
     repo: "arkonghtmr/puos-tickets-automizer",
@@ -223,9 +222,9 @@
 
   function isOnDetailPage() {
     if (findOpenPdfButton()) return true;
-    const headings = document.querySelectorAll("h1, h2, h3, h4, div, span");
+    const headings = document.querySelectorAll("h1, h2, h3, h4, .ant-card-head-title, .ant-page-header-heading-title");
     for (const h of headings) {
-      if (isInExtensionUI(h) || h.childElementCount > 3) continue;
+      if (isInExtensionUI(h)) continue;
       const txt = (h.textContent || "").trim();
       if (/^Детальная информация по Электронному Документу/i.test(txt) && isVisible(h)) {
         return true;
@@ -300,17 +299,7 @@
   }
 
   function hasEdRegistryContent() {
-    // 1. Счётчик «Нашлось N Электронных Документов» (уникален для «Реестра ЭД»)
-    const textEls = document.querySelectorAll("div, span, p");
-    for (const el of textEls) {
-      if (isInExtensionUI(el) || el.childElementCount > 4) continue;
-      const txt = (el.textContent || "").replace(/\s+/g, " ").trim();
-      if (/Нашлось\s+\d+\s+Электронных\s+Документов/i.test(txt) && isVisible(el)) {
-        return true;
-      }
-    }
-
-    // 2. Уникальный заголовок колонки «Дата создания электронного документа»
+    // 1. Уникальный заголовок колонки «Дата создания электронного документа»
     const ths = document.querySelectorAll("thead th");
     for (const th of ths) {
       if (isInExtensionUI(th)) continue;
@@ -320,21 +309,23 @@
       }
     }
 
-    // 3. Фильтры «Реестра ЭД»: «Номер электронного документа» + «Статус/Тип электронного документа»
+    // 2. Фильтры «Реестра ЭД»: «Номер электронного документа» + «Статус/Тип электронного документа»
     const hasEdNumInput = Array.from(document.querySelectorAll("input[placeholder]")).some(
       (inp) =>
         !isInExtensionUI(inp) &&
         /номер\s+электронного\s+документа/i.test(inp.placeholder || "") &&
         isVisible(inp)
     );
-    const hasEdSelect = Array.from(
-      document.querySelectorAll(".ant-select-selection-placeholder, .ant-select-selection-item")
-    ).some((sp) => {
-      if (isInExtensionUI(sp)) return false;
-      const txt = (sp.textContent || "").replace(/\s+/g, " ").trim();
-      return /^(статус|тип)\s+электронного\s+документа$/i.test(txt) && isVisible(sp);
-    });
-    if (hasEdNumInput && hasEdSelect) return true;
+    if (hasEdNumInput) {
+      const hasEdSelect = Array.from(
+        document.querySelectorAll(".ant-select-selection-placeholder, .ant-select-selection-item")
+      ).some((sp) => {
+        if (isInExtensionUI(sp)) return false;
+        const txt = (sp.textContent || "").replace(/\s+/g, " ").trim();
+        return /^(статус|тип)\s+электронного\s+документа$/i.test(txt) && isVisible(sp);
+      });
+      if (hasEdSelect) return true;
+    }
 
     return false;
   }
@@ -352,7 +343,7 @@
   function findTopNavTab(matcher) {
     const isRe = matcher instanceof RegExp;
     const candidates = document.querySelectorAll(
-      "a, button, [role='tab'], .ant-menu-item, .ant-tabs-tab, li, span, div"
+      "a, button, [role='tab'], .ant-menu-item, .ant-tabs-tab, nav li, header li"
     );
     const matches = [];
     for (const el of candidates) {
@@ -361,7 +352,6 @@
       const ok = isRe ? matcher.test(txt) : txt === matcher;
       if (!ok) continue;
       if (!isVisible(el)) continue;
-      // Верхняя панель навигации сайта (до 240px от верха экрана)
       const rect = el.getBoundingClientRect();
       if (rect.top > 240) continue;
       const isDirectInteractive =
@@ -734,19 +724,19 @@
   }
 
   function parseFoundTotalCount() {
-    // 1. «Нашлось 346 Электронных Документов»
-    const els = document.querySelectorAll("div, span, p, b, strong");
+    // 1. Быстрая проверка 1 элемента пагинации «1-20 из 346»
+    const totalEl = document.querySelector(".ant-pagination-total-text");
+    if (totalEl && !isInExtensionUI(totalEl) && isVisible(totalEl)) {
+      const m = (totalEl.textContent || "").match(/из\s+(\d+)/i);
+      if (m) return parseInt(m[1], 10);
+    }
+    // 2. Резерв: «Нашлось 346 Электронных Документов» (только по компактным контейнерам)
+    const els = document.querySelectorAll("p, span, strong, b, h3, h4");
     for (const el of els) {
-      if (isInExtensionUI(el) || el.childElementCount > 4) continue;
+      if (isInExtensionUI(el) || el.childElementCount > 2) continue;
       const txt = (el.textContent || "").replace(/\s+/g, " ").trim();
       const m = txt.match(/Нашлось\s+(\d+)\s+Электронных/i);
       if (m && isVisible(el)) return parseInt(m[1], 10);
-    }
-    // 2. Резерв: «1-20 из 346» в пагинации
-    const totalEl = document.querySelector(".ant-pagination-total-text");
-    if (totalEl && isVisible(totalEl)) {
-      const m = (totalEl.textContent || "").match(/из\s+(\d+)/i);
-      if (m) return parseInt(m[1], 10);
     }
     return null;
   }
@@ -871,7 +861,80 @@
         : `Строк ЭД на странице: ${rows.length}`,
       "info"
     );
-    return { total, visibleRows: rows.length, appliedStart, appliedEnd };
+
+    // 4. Сортируем таблицу по столбцу «ГРЗ» (по возрастанию), чтобы машины шли по порядку
+    if (rows.length > 0) {
+      await sortTableByGrz();
+    }
+
+    return { total, visibleRows: getVisibleTableRows().length, appliedStart, appliedEnd };
+  }
+
+  function findGrzHeaderCell() {
+    const ths = Array.from(document.querySelectorAll("thead th")).filter(
+      (th) => !isInExtensionUI(th) && isVisible(th)
+    );
+    return (
+      ths.find((th) => /^ГРЗ$/i.test((th.textContent || "").replace(/\s+/g, " ").trim())) ||
+      ths.find((th) => /^Номер\s+ГРЗ$/i.test((th.textContent || "").replace(/\s+/g, " ").trim())) ||
+      null
+    );
+  }
+
+  function getHeaderSortDirection(th) {
+    if (!th) return "";
+    const aria = (th.getAttribute("aria-sort") || "").toLowerCase();
+    if (aria === "ascending" || aria === "descending") return aria;
+    if (th.querySelector(".ant-table-column-sorter-up.active")) return "ascending";
+    if (th.querySelector(".ant-table-column-sorter-down.active")) return "descending";
+    return "";
+  }
+
+  async function sortTableByGrz() {
+    const th = findGrzHeaderCell();
+    if (!th) {
+      appendLog("Столбец «ГРЗ» для сортировки не найден — продолжаю в текущем порядке.", "warn");
+      return false;
+    }
+
+    if (getHeaderSortDirection(th) === "ascending") {
+      appendLog("Таблица уже отсортирована по столбцу «ГРЗ».", "info");
+      return true;
+    }
+
+    th.scrollIntoView({ block: "nearest", inline: "center" });
+    await sleep(100);
+
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const beforeSig = getTableSignature();
+      const beforeDir = getHeaderSortDirection(th);
+      const clickTarget = th.querySelector(".ant-table-column-sorters") || th;
+      clickTarget.click();
+
+      await sleep(300);
+      await waitUntilNotLoading();
+      await waitFor(
+        () => getHeaderSortDirection(th) !== beforeDir || getTableSignature() !== beforeSig,
+        3000,
+        150
+      );
+      await waitUntilNotLoading();
+      await sleep(250);
+
+      const dir = getHeaderSortDirection(th);
+      if (dir === "ascending") {
+        appendLog("Таблица отсортирована по столбцу «ГРЗ» (по возрастанию).", "ok");
+        return true;
+      }
+      if (dir !== "descending") {
+        // Если у столбца нет атрибута aria-sort, одного клика достаточно
+        appendLog("Нажата сортировка по столбцу «ГРЗ».", "ok");
+        return true;
+      }
+    }
+
+    appendLog("Применена сортировка по столбцу «ГРЗ».", "ok");
+    return true;
   }
 
   // ===========================================================================
@@ -1185,40 +1248,6 @@
     throw lastErr || new Error("Не удалось получить PDF");
   }
 
-  async function mergeCollectedPdfs(collectedDocs) {
-    if (!window.PDFLib || !window.PDFLib.PDFDocument) {
-      throw new Error("Библиотека pdf-lib не загружена. Перезагрузите расширение.");
-    }
-
-    const mergedDoc = await window.PDFLib.PDFDocument.create();
-    let totalPages = 0;
-    let mergedCount = 0;
-    const mergeFailed = [];
-
-    for (const item of collectedDocs) {
-      try {
-        const srcDoc = await window.PDFLib.PDFDocument.load(item.bytes, {
-          ignoreEncryption: true,
-        });
-        const pageIndices = srcDoc.getPageIndices();
-        const copiedPages = await mergedDoc.copyPages(srcDoc, pageIndices);
-        copiedPages.forEach((p) => mergedDoc.addPage(p));
-        totalPages += copiedPages.length;
-        mergedCount++;
-      } catch (err) {
-        mergeFailed.push(item.edNumber);
-        appendLog(`[ОШИБКА СКЛЕЙКИ] ${item.edNumber}: ${err.message || err}`, "err");
-      }
-    }
-
-    if (mergedCount === 0) {
-      throw new Error("Не удалось объединить ни один PDF-документ.");
-    }
-
-    const bytes = await mergedDoc.save();
-    return { bytes, docCount: mergedCount, pageCount: totalPages, mergeFailed };
-  }
-
   function uint8ToBase64(u8) {
     let bin = "";
     const step = 0x8000;
@@ -1229,7 +1258,7 @@
     return btoa(bin);
   }
 
-  function sendMergedPdfToPrintTab(result, autoPrint) {
+  function sendCollectedPdfsToTab(collectedDocs, meta, autoDownload = true) {
     return new Promise((resolve, reject) => {
       if (typeof chrome === "undefined" || !chrome.runtime || !chrome.runtime.connect) {
         reject(new Error("Нет связи с background.js расширения."));
@@ -1248,7 +1277,7 @@
         if (resp && resp.ok) {
           resolve(resp);
         } else {
-          reject(new Error((resp && resp.error) || "Не удалось открыть страницу печати."));
+          reject(new Error((resp && resp.error) || "Не удалось открыть готовый PDF."));
         }
       });
 
@@ -1261,45 +1290,22 @@
         }
       });
 
-      port.postMessage({
-        type: "INIT",
-        meta: {
-          filename: result.filename,
-          periodLabel: result.periodLabel,
-          docCount: result.docCount,
-          pageCount: result.pageCount,
-          failedDocs: result.failedDocs || [],
-        },
-      });
+      port.postMessage({ type: "INIT", meta });
 
-      // Передаём чанками по 1.5 МБ (надёжно даже для 100+ документов)
-      const CHUNK_SIZE = 1500 * 1024;
-      const bytes = result.bytes;
-      for (let offset = 0; offset < bytes.length; offset += CHUNK_SIZE) {
-        const slice = bytes.subarray(offset, Math.min(offset + CHUNK_SIZE, bytes.length));
+      for (const item of collectedDocs) {
         port.postMessage({
-          type: "CHUNK",
-          data: uint8ToBase64(slice),
+          type: "PDF_ITEM",
+          edNumber: item.edNumber || "",
+          data: uint8ToBase64(item.bytes),
         });
       }
 
       port.postMessage({
         type: "COMMIT",
-        autoPrint: Boolean(autoPrint),
+        autoPrint: false,
+        autoDownload: Boolean(autoDownload),
       });
     });
-  }
-
-  function downloadPdfBytes(bytes, filename) {
-    const blob = new Blob([bytes], { type: "application/pdf" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = filename;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 10000);
   }
 
   // ===========================================================================
@@ -1311,8 +1317,6 @@
     const endDate = document.getElementById("puos-end-date").value;
     const startTime = normalizeTimeHms(document.getElementById("puos-start-time").value, "07:00:00");
     const endTime = normalizeTimeHms(document.getElementById("puos-end-time").value, "19:00:00");
-    const autoPrint = Boolean(document.getElementById("puos-auto-print").checked);
-    const saveFile = Boolean(document.getElementById("puos-save-file").checked);
     const testMode = Boolean(document.getElementById("puos-test-mode").checked);
 
     if (!startDate || !endDate) {
@@ -1337,8 +1341,6 @@
       endDate,
       startTime,
       endTime,
-      autoPrint,
-      saveFile,
       testMode,
       periodLabel,
       safeFileName,
@@ -1782,7 +1784,7 @@
     throw lastErr || new Error("Не удалось скачать файл отчёта.");
   }
 
-  function sendReportToPreviewTab(bytes, meta, autoPrint) {
+  function sendReportToPreviewTab(bytes, meta, autoPrint, autoDownload = true) {
     return new Promise((resolve, reject) => {
       if (typeof chrome === "undefined" || !chrome.runtime || !chrome.runtime.connect) {
         reject(new Error("Нет связи с background.js расширения."));
@@ -1828,6 +1830,7 @@
       port.postMessage({
         type: "COMMIT",
         autoPrint: Boolean(autoPrint),
+        autoDownload: Boolean(autoDownload),
       });
     });
   }
@@ -1886,7 +1889,6 @@
       updateProgressUI(4, 4, 4, 0, 0);
 
       const fallbackName = `ПУОС_Отчет_${opts.startDate}_${opts.startTime.slice(0, 5).replace(":", "-")}_${opts.endDate}_${opts.endTime.slice(0, 5).replace(":", "-")}.xlsx`;
-      const shouldAutoPrint = opts.autoPrint && !opts.testMode;
       const wasAway = isUserAwayFromTab();
 
       await sendReportToPreviewTab(
@@ -1897,19 +1899,15 @@
           periodLabel: opts.periodLabel,
           reportId: readyReport.reportId,
         },
-        shouldAutoPrint
+        false,
+        true
       );
 
-      appendLog(
-        shouldAutoPrint
-          ? "Открыт сводный отчёт и окно печати!"
-          : "Открыт предпросмотр сводного отчёта (без автопечати).",
-        "ok"
-      );
+      appendLog("Открыт готовый сводный отчёт и запущено скачивание файла .xlsx!", "ok");
 
       notifyTaskFinished({
         title: "ПУОС — Сводный отчёт готов",
-        message: `Отчёт № ${readyReport.reportId} (${opts.periodLabel}) сформирован и готов к печати.`,
+        message: `Отчёт № ${readyReport.reportId} (${opts.periodLabel}) сформирован и скачан.`,
         wasAway,
         preferResultTab: true,
       });
@@ -2125,47 +2123,31 @@
       }
 
       if (collected.length === 0) {
-        appendLog("Не собрано ни одного PDF — объединять и печатать нечего.", "warn");
+        appendLog("Не собрано ни одного PDF — объединять и скачивать нечего.", "warn");
         return;
       }
 
-      appendLog(`Объединяю ${collected.length} PDF в один общий документ...`, "info");
-      const merged = await mergeCollectedPdfs(collected);
-      const allFailed = [...failedDocs, ...merged.mergeFailed];
-
-      lastMergedResult = {
-        bytes: merged.bytes,
-        filename: opts.safeFileName,
-        periodLabel: opts.periodLabel,
-        docCount: merged.docCount,
-        pageCount: merged.pageCount,
-        failedDocs: allFailed,
-      };
-      renderReadyPdfCard();
-
-      appendLog(
-        `Общий PDF готов: ${merged.docCount} ЭД · ${merged.pageCount} стр. (${formatSize(merged.bytes.byteLength)})`,
-        "ok"
-      );
-
-      if (opts.saveFile) {
-        downloadPdfBytes(merged.bytes, opts.safeFileName);
-        appendLog(`Сохранён файл: ${opts.safeFileName}`, "ok");
-      }
-
       if (!stopRequested) {
-        const shouldAutoPrint = opts.autoPrint && !opts.testMode;
         const wasAway = isUserAwayFromTab();
-        appendLog(
-          shouldAutoPrint
-            ? "Открываю объединённый PDF и окно печати..."
-            : "Открываю предпросмотр объединённого PDF...",
-          "info"
+        const collectedCount = collected.length;
+        appendLog(`Передаю ${collectedCount} PDF на склейку и автоскачивание...`, "info");
+        await sendCollectedPdfsToTab(
+          collected,
+          {
+            filename: opts.safeFileName,
+            periodLabel: opts.periodLabel,
+            docCount: collectedCount,
+            failedDocs,
+          },
+          true
         );
-        await sendMergedPdfToPrintTab(lastMergedResult, shouldAutoPrint);
+        // Сразу освобождаем память вкладки ПУОС
+        collected.length = 0;
+
+        appendLog(`Готово! Файл ${opts.safeFileName} открыт и скачивается.`, "ok");
         notifyTaskFinished({
-          title: "ПУОС — Талоны ЭД готовы к печати",
-          message: `Собрано ${merged.docCount} ЭД (${merged.pageCount} стр.) за период ${opts.periodLabel}.`,
+          title: "ПУОС — Талоны ЭД готовы",
+          message: `Собрано и скачано ${collectedCount} ЭД за период ${opts.periodLabel}.`,
           wasAway,
           preferResultTab: true,
         });
@@ -2210,10 +2192,10 @@
   }
 
   function syncLayoutGeometry() {
-    // 1. Выравниваем высоту шапки сайдбара под шапку ПУОС
-    const header = document.querySelector("header, .ant-layout-header, [class*='header' i]");
+    // 1. Выравниваем высоту шапки сайдбара под шапку ПУОС (1 запрос вместо перебора DOM)
+    const header = document.querySelector("header, .ant-layout-header");
     const panelHeader = document.querySelector("#puos-auto-panel .puos-p-header");
-    if (header && panelHeader && !isInExtensionUI(header) && isVisible(header)) {
+    if (header && panelHeader && !isInExtensionUI(header)) {
       const h = Math.round(header.getBoundingClientRect().height);
       if (h >= 44 && h <= 80) {
         panelHeader.style.minHeight = `${h}px`;
@@ -2221,36 +2203,35 @@
       }
     }
 
-    // 2. Позиционируем FAB прямо над круглой кнопкой чата в правом нижнем углу ПУОС
+    // 2. Позиционируем FAB над кнопкой чата через O(1) elementsFromPoint (без обхода всех div!)
     const fabWrap = document.getElementById("puos-auto-fab-wrap");
-    if (!fabWrap) return;
+    if (!fabWrap || typeof document.elementsFromPoint !== "function") return false;
 
-    const fixedCandidates = Array.from(
-      document.querySelectorAll("button, a, div, iframe")
-    ).filter((el) => {
-      if (isInExtensionUI(el) || !isVisible(el)) return false;
-      const st = window.getComputedStyle(el);
-      if (st.position !== "fixed") return false;
-      const r = el.getBoundingClientRect();
-      return (
-        r.width >= 38 &&
-        r.width <= 84 &&
-        r.height >= 38 &&
-        r.height <= 84 &&
-        window.innerWidth - r.right <= 50 &&
-        window.innerHeight - r.bottom <= 50
-      );
-    });
-
-    if (fixedCandidates.length > 0) {
-      // Берём самый правый/нижний элемент (виджет чата ПУОС)
-      fixedCandidates.sort((a, b) => b.getBoundingClientRect().bottom - a.getBoundingClientRect().bottom);
-      const chatRect = fixedCandidates[0].getBoundingClientRect();
-      const rightGap = Math.max(8, Math.round(window.innerWidth - chatRect.right + (chatRect.width - 56) / 2));
-      const bottomPos = Math.round(window.innerHeight - chatRect.top + 14);
-      fabWrap.style.right = `${rightGap}px`;
-      fabWrap.style.bottom = `${bottomPos}px`;
+    const probeX = Math.max(0, window.innerWidth - 36);
+    const probeY = Math.max(0, window.innerHeight - 36);
+    const hitEls = document.elementsFromPoint(probeX, probeY);
+    for (const el of hitEls) {
+      if (isInExtensionUI(el) || el === document.body || el === document.documentElement) continue;
+      let cur = el;
+      for (let d = 0; d < 4 && cur && cur !== document.body; d++) {
+        const st = window.getComputedStyle(cur);
+        if (st.position === "fixed") {
+          const r = cur.getBoundingClientRect();
+          if (r.width >= 38 && r.width <= 84 && r.height >= 38 && r.height <= 84) {
+            const rightGap = Math.max(
+              8,
+              Math.round(window.innerWidth - r.right + (r.width - 56) / 2)
+            );
+            const bottomPos = Math.round(window.innerHeight - r.top + 14);
+            fabWrap.style.right = `${rightGap}px`;
+            fabWrap.style.bottom = `${bottomPos}px`;
+            return true;
+          }
+        }
+        cur = cur.parentElement;
+      }
     }
+    return false;
   }
 
   const ICON_LAYOUT_WIZARD_SVG =
@@ -2329,7 +2310,6 @@
     const wizardPinned = document.getElementById("puos-wizard-pinned");
     const periodCard = document.getElementById("puos-period-card");
     const checksBlock = document.getElementById("puos-checks-block");
-    const readyCard = document.getElementById("puos-ready-card");
     const wizStep1Options = document.getElementById("puos-wiz-step1-options");
     const progressWrap = document.getElementById("puos-progress-wrap");
     const countersRow = document.getElementById("puos-counters-row");
@@ -2351,7 +2331,6 @@
     if (layoutMode === "wizard") {
       if (wizardPinned && periodCard) wizardPinned.appendChild(periodCard);
       if (wizStep1Options && checksBlock) wizStep1Options.appendChild(checksBlock);
-      if (wizStep1Options && readyCard) wizStep1Options.appendChild(readyCard);
       if (footerRowBottom && countersRow && footerCloseBtn) {
         footerRowBottom.insertBefore(countersRow, footerCloseBtn);
       }
@@ -2360,9 +2339,6 @@
       if (secMain && periodCard) secMain.insertBefore(periodCard, secMain.firstChild);
       if (secMain && checksBlock && periodCard) {
         periodCard.insertAdjacentElement("afterend", checksBlock);
-      }
-      if (secMain && readyCard && checksBlock) {
-        checksBlock.insertAdjacentElement("afterend", readyCard);
       }
       if (progressWrap && countersRow && logEl) {
         progressWrap.insertBefore(countersRow, logEl);
@@ -2418,7 +2394,7 @@
         startBtn.textContent = "■ Остановить";
         startBtn.className = "puos-p-btn puos-p-btn-red";
       } else {
-        startBtn.textContent = "Собрать и распечатать ЭД";
+        startBtn.textContent = "Собрать и скачать ЭД (PDF)";
         startBtn.className = "puos-p-btn puos-p-btn-blue";
       }
     }
@@ -2442,18 +2418,6 @@
     if (cOk) cOk.textContent = `✓ ${okCount}`;
     if (cSkip) cSkip.textContent = `⏭ ${skipCount}`;
     if (cErr) cErr.textContent = `✕ ${errCount}`;
-  }
-
-  function renderReadyPdfCard() {
-    const card = document.getElementById("puos-ready-card");
-    const title = document.getElementById("puos-ready-title");
-    if (!card || !title) return;
-    if (!lastMergedResult) {
-      card.classList.remove("visible");
-      return;
-    }
-    title.textContent = `Готов PDF: ${lastMergedResult.docCount} ЭД · ${lastMergedResult.pageCount} стр. (${formatSize(lastMergedResult.bytes.byteLength)})`;
-    card.classList.add("visible");
   }
 
   function openLogPanel() {
@@ -2804,10 +2768,10 @@
                 <span class="puos-acc-chev">▾</span>
               </div>
               <div class="puos-acc-body">
-                <div class="puos-wiz-muted">Откроет «Реестр ЭД», выставит выбранный период, соберёт все PDF без лишних вкладок и склеит в один файл на печать.</div>
+                <div class="puos-wiz-muted">Откроет «Реестр ЭД», выставит период, отсортирует по «ГРЗ», соберёт все PDF в один файл, скачает на ПК и откроет его.</div>
                 <div id="puos-wiz-step1-options" style="display:flex; flex-direction:column; gap:8px;"></div>
                 <button class="puos-p-btn puos-p-btn-blue" id="puos-wiz-btn-collect" type="button" style="width:100%;">
-                  Собрать и распечатать ЭД
+                  Собрать и скачать ЭД (PDF)
                 </button>
                 <button class="puos-p-btn puos-p-btn-soft" id="puos-wiz-btn-filter" type="button" style="width:100%; padding:7px 10px; font-size:12px;">
                   Только применить фильтр
@@ -2824,9 +2788,9 @@
                 <span class="puos-acc-chev">▾</span>
               </div>
               <div class="puos-acc-body">
-                <div class="puos-wiz-muted">Закажет отчёт в «Реестре ЭД», дождётся готовности в «Отчётах», скачает .xlsx, оформит сводную таблицу и откроет печать.</div>
+                <div class="puos-wiz-muted">Закажет отчёт в «Реестре ЭД», дождётся готовности в «Отчётах», соберёт сводную таблицу, автоматически скачает .xlsx и откроет отчёт.</div>
                 <button class="puos-p-btn puos-p-btn-navy" id="puos-wiz-btn-report" type="button" style="width:100%;">
-                  Сформировать и распечатать отчёт
+                  Сформировать и скачать отчёт
                 </button>
               </div>
             </div>
@@ -2834,31 +2798,10 @@
 
           <!-- Опции -->
           <div class="puos-p-checks" id="puos-checks-block">
-            <label class="puos-p-check-row">
-              <input type="checkbox" id="puos-auto-print" checked />
-              <span>Сразу открыть окно печати после склейки PDF</span>
-            </label>
-            <label class="puos-p-check-row">
-              <input type="checkbox" id="puos-save-file" />
-              <span>Скачать общий PDF</span>
-            </label>
-            <label class="puos-p-check-row" title="Соберёт максимум ${TEST_MODE_MAX_DOCS} первых ЭД и откроет предпросмотр без автопечати">
+            <label class="puos-p-check-row" title="Соберёт максимум ${TEST_MODE_MAX_DOCS} первых ЭД">
               <input type="checkbox" id="puos-test-mode" />
-              <span>Тестовый режим (макс. ${TEST_MODE_MAX_DOCS} ЭД, без автопечати)</span>
+              <span>Тестовый режим (макс. ${TEST_MODE_MAX_DOCS} ЭД)</span>
             </label>
-          </div>
-
-          <!-- Плашка последнего собранного PDF -->
-          <div class="puos-ready-card" id="puos-ready-card">
-            <div class="puos-ready-title" id="puos-ready-title"></div>
-            <div class="puos-p-row">
-              <button class="puos-p-btn puos-p-btn-green" id="puos-btn-reprint" type="button" style="flex:1; padding:6px 8px; font-size:12px;">
-                Открыть печать
-              </button>
-              <button class="puos-p-btn puos-p-btn-soft" id="puos-btn-redownload" type="button" style="flex:1; padding:6px 8px; font-size:12px;">
-                Скачать PDF
-              </button>
-            </div>
           </div>
 
           <!-- Памятка (для классического вида) -->
@@ -2866,8 +2809,8 @@
             <summary>Как работает расширение</summary>
             <ol class="puos-p-guide-steps">
               <li>Выберите дату (<b>Сегодня</b>, <b>Вчера</b> или <b>Свой</b>) и смену (<b>День 07–19</b> или <b>Ночь 19–07</b>).</li>
-              <li><b>«Собрать и распечатать ЭД»</b> — откроет «Реестр ЭД», выставит фильтр, соберёт все PDF и склеит их в <b>один PDF</b> на печать.</li>
-              <li><b>«Сформировать и распечатать отчёт»</b> — закажет отчёт по периоду, скачает его из «Отчётов», соберёт <b>сводную таблицу</b> и откроет на печать.</li>
+              <li><b>«Собрать и скачать ЭД (PDF)»</b> — откроет «Реестр ЭД», выставит период, отсортирует по «ГРЗ», склеит все PDF, скачает файл на ПК и откроет его.</li>
+              <li><b>«Сформировать и скачать отчёт»</b> — закажет отчёт по периоду, скачает его из «Отчётов», соберёт сводную таблицу, скачает .xlsx и откроет отчёт.</li>
             </ol>
           </details>
 
@@ -2922,7 +2865,7 @@
       <div class="puos-p-footer" id="puos-p-footer">
         <div class="puos-p-footer-row" id="puos-footer-row-start">
           <button class="puos-p-btn puos-p-btn-blue" id="puos-start-btn" type="button" style="flex:1;">
-            Собрать и распечатать ЭД
+            Собрать и скачать ЭД (PDF)
           </button>
         </div>
         <div class="puos-p-footer-row" id="puos-footer-row-report">
@@ -2933,7 +2876,7 @@
               <line x1="8" y1="13" x2="16" y2="13"></line>
               <line x1="8" y1="17" x2="16" y2="17"></line>
             </svg>
-            <span>Сформировать и распечатать отчёт</span>
+            <span>Сформировать и скачать отчёт</span>
           </button>
         </div>
         <div class="puos-p-footer-row" id="puos-footer-row-bottom">
@@ -2964,8 +2907,6 @@
     const endDateEl = document.getElementById("puos-end-date");
     const startTimeEl = document.getElementById("puos-start-time");
     const endTimeEl = document.getElementById("puos-end-time");
-    const autoPrintEl = document.getElementById("puos-auto-print");
-    const saveFileEl = document.getElementById("puos-save-file");
     const testModeEl = document.getElementById("puos-test-mode");
 
     const btnToday = document.getElementById("puos-q-today");
@@ -2994,8 +2935,6 @@
           JSON.stringify({
             datePreset,
             shiftMode,
-            autoPrint: autoPrintEl.checked,
-            saveFile: saveFileEl.checked,
             testMode: testModeEl.checked,
           })
         );
@@ -3023,8 +2962,6 @@
     shiftMode = "day";
     try {
       const saved = JSON.parse(localStorage.getItem(STORAGE_KEY_OPTS) || "{}");
-      if (typeof saved.autoPrint === "boolean") autoPrintEl.checked = saved.autoPrint;
-      if (typeof saved.saveFile === "boolean") saveFileEl.checked = saved.saveFile;
       if (typeof saved.testMode === "boolean") testModeEl.checked = saved.testMode;
       if (saved.shiftMode === "day" || saved.shiftMode === "night") {
         shiftMode = saved.shiftMode;
@@ -3083,9 +3020,7 @@
       inp.addEventListener("change", saveOptions);
     });
 
-    [autoPrintEl, saveFileEl, testModeEl].forEach((cb) => {
-      cb.addEventListener("change", saveOptions);
-    });
+    testModeEl.addEventListener("change", saveOptions);
 
     // Загрузка github.json
     (async () => {
@@ -3172,22 +3107,6 @@
       applyLayout(layoutMode === "wizard" ? "classic" : "wizard");
     });
 
-    // Повторная печать / скачивание последнего собранного PDF
-    document.getElementById("puos-btn-reprint").addEventListener("click", async () => {
-      if (!lastMergedResult) return;
-      try {
-        await sendMergedPdfToPrintTab(lastMergedResult, true);
-      } catch (err) {
-        appendLog(`[ОШИБКА] Повторная печать: ${err.message || err}`, "err");
-        openLogPanel();
-      }
-    });
-
-    document.getElementById("puos-btn-redownload").addEventListener("click", () => {
-      if (!lastMergedResult) return;
-      downloadPdfBytes(lastMergedResult.bytes, lastMergedResult.filename);
-    });
-
     // Обновления
     document.getElementById("puos-btn-check-update").addEventListener("click", () => {
       if (updateAvailable) {
@@ -3205,19 +3124,21 @@
       dismissUpdateBannerForSession();
     });
 
-    // Автовыравнивание относительно шапки и чата ПУОС
-    syncLayoutGeometry();
+    // Автовыравнивание относительно шапки и чата ПУОС (максимум 3 попытки, без нагрузки на DOM)
     let resizeTimer = null;
     window.addEventListener("resize", () => {
       if (resizeTimer) clearTimeout(resizeTimer);
-      resizeTimer = setTimeout(syncLayoutGeometry, 150);
+      resizeTimer = setTimeout(syncLayoutGeometry, 250);
     });
-    let alignAttempts = 0;
-    const alignTimer = setInterval(() => {
-      syncLayoutGeometry();
-      alignAttempts++;
-      if (alignAttempts >= 12) clearInterval(alignTimer);
-    }, 500);
+    if (!syncLayoutGeometry()) {
+      let alignAttempts = 0;
+      const alignTimer = setInterval(() => {
+        alignAttempts++;
+        if (syncLayoutGeometry() || alignAttempts >= 3) {
+          clearInterval(alignTimer);
+        }
+      }, 900);
+    }
   }
 
   // Слушаем клик по иконке расширения в панели браузера

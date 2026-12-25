@@ -353,6 +353,7 @@
   const params = new URLSearchParams(window.location.search);
   const jobId = params.get("id");
   const autoPrint = params.get("autoprint") === "1";
+  const autoDownload = params.get("autodownload") === "1";
 
   const titleEl = document.getElementById("rep-title");
   const subEl = document.getElementById("rep-sub");
@@ -561,6 +562,12 @@
       btnPrint.disabled = false;
       btnDlPivot.disabled = false;
       btnDlRaw.disabled = false;
+
+      if (autoDownload) {
+        setTimeout(() => {
+          downloadPivotAsXlsx();
+        }, 250);
+      }
 
       if (autoPrint) {
         setTimeout(() => {
